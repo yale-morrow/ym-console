@@ -1,0 +1,174 @@
+"""Tests for ops_report monitoring, failure detection, and /health + /ops endpoints."""
+
+from contextlib import closing, redirect_stdout
+from datetime import datetime, timedelta, timezone
+from http.server import HTTPServer
+import io
+import json
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+import threading
+import unittest
+from urllib.error import HTTPError
+from urllib.request import urlopen
+
+import ops_report
+import paper_cohort as cohort
+import trading_paper as paper
+
+
+def _seed_research(path, now, *, error=None, age_hours=1):
+    stamp = (now - timedelta(hours=age_hours)).isoformat(timespec="seconds")
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript("""
+            CREATE TABLE checks (
+                source TEXT PRIMARY KEY, checked TEXT NOT NULL, last_success TEXT,
+                error TEXT, entries INTEGER NOT NULL
+            );
+            CREATE TABLE market_news (
+                id INTEGER PRIMARY KEY CHECK(id=1), checked TEXT, last_success TEXT,
+                error TEXT, payload TEXT
+            );
+        """)
+        db.execute("INSERT INTO checks VALUES (?, ?, ?, ?, ?)",
+                   ("arXiv quantitative finance", stamp, None if error else stamp, error, 10))
+        db.execute("INSERT INTO market_news VALUES (1, ?, ?, ?, ?)",
+                   (stamp, None if error else stamp, error, "[[], {}]"))
+
+
+def _seed_paper(path, now, *, status="success", skips=(), confirm=True):
+    recorded = (now - timedelta(hours=1)).isoformat(timespec="microseconds")
+    payload = {
+        "equity": [["2026-12-04", "strategy", 98999, 26183, "1", 0, 22]],
+        "fills": [["2026-12-02", "strategy", "buy", "1", 73817, 22]],
+        "skips": list(skips),
+    }
+    if status != "success":
+        payload = {"error": "Alpaca market-data credentials are missing"}
+    with closing(paper.connect(path)) as db, db:
+        db.execute(
+            "INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?)",
+            ("forward-iex/2026-12-04" if status == "success" else "forward-error/1",
+             "forward-iex", recorded, status, "2026-12-04" if status == "success" else None,
+             json.dumps(payload)),
+        )
+        opens = (now + timedelta(days=2)).isoformat(timespec="microseconds")
+        created = (now - timedelta(hours=1)).isoformat(timespec="microseconds")
+        db.execute(
+            "INSERT INTO forward_intents VALUES (?, ?, ?, ?, ?)",
+            ("forward-iex/2026-12-07", "strategy", created, opens, 0),
+        )
+        if confirm:
+            db.execute(
+                "INSERT INTO forward_confirmations VALUES (?, ?, ?)",
+                ("forward-iex/2026-12-07", "strategy", created),
+            )
+
+
+class OpsReportTests(unittest.TestCase):
+    def test_healthy_report_and_strict_exit_zero(self):
+        now = datetime.now(timezone.utc)
+        with TemporaryDirectory() as tmp:
+            paper_db = Path(tmp) / "paper.sqlite"
+            research_db = Path(tmp) / "research.sqlite"
+            _seed_paper(paper_db, now)
+            _seed_research(research_db, now)
+            report = ops_report.collect_report(paper_db, research_db, as_of=now)
+            self.assertEqual(report["status"], "OK")
+            self.assertEqual(report["alerts"], [])
+            self.assertIn("Trading Ops Status: **OK**", ops_report.render_markdown(report))
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(ops_report.main([str(paper_db), "--strict", "--json"]), 0)
+
+    def test_failure_modes_blocked_unconfirmed_skips_and_feed_errors(self):
+        now = datetime(2026, 12, 5, 1, 0, tzinfo=timezone.utc)
+        with TemporaryDirectory() as tmp:
+            # 1. Blocked run + unconfirmed intent + all feeds failed -> FAIL + strict exit 1
+            paper_db = Path(tmp) / "paper.sqlite"
+            research_db = Path(tmp) / "research.sqlite"
+            _seed_paper(paper_db, now, status="blocked", confirm=False)
+            _seed_research(research_db, now, error="HTTP 502", age_hours=10)
+            report = ops_report.collect_report(paper_db, research_db, as_of=now)
+            codes = {a["code"] for a in report["alerts"]}
+            self.assertEqual(report["status"], "FAIL")
+            self.assertTrue({"blocked_run", "unconfirmed_intent", "feed_error", "all_feeds_failed", "news_error"}.issubset(codes))
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(ops_report.main([str(paper_db), "--strict"]), 1)
+
+            # 2. Skipped order + missed cohort deadline -> DEGRADED
+            paper_ok = Path(tmp) / "paper_degraded.sqlite"
+            research_ok = Path(tmp) / "research_ok.sqlite"
+            cohort_db = Path(tmp) / "cohort.sqlite"
+            _seed_paper(paper_ok, now, skips=[["2026-12-04", "strategy", "No intent persisted before the open"]])
+            _seed_research(research_ok, now)
+            cohort.initialize(cohort_db, cohort="c1", arms=("momentum",))
+            with cohort.connect(cohort_db) as db:
+                cohort.submit_intent(
+                    db, cohort="c1", arm="momentum", session="2026-12-04",
+                    market_open=now - timedelta(hours=5), targets={"SPY": "1/5"}, now=lambda: now,
+                )
+            degraded = ops_report.collect_report(paper_ok, research_ok, cohort_db, as_of=now)
+            self.assertEqual(degraded["status"], "DEGRADED")
+            self.assertEqual({a["code"] for a in degraded["alerts"]}, {"skipped_orders", "missed_deadline"})
+
+    def test_http_health_and_ops_endpoints(self):
+        now = datetime.now(timezone.utc)
+        with TemporaryDirectory() as tmp:
+            paper_db = Path(tmp) / "paper.sqlite"
+            research_db = Path(tmp) / "research.sqlite"
+            _seed_paper(paper_db, now)
+            _seed_research(research_db, now)
+
+            server = HTTPServer(("127.0.0.1", 0), paper.make_handler(paper_db))
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertEqual(json.load(resp)["status"], "OK")
+                with urlopen(f"http://127.0.0.1:{port}/ops", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    html = resp.read().decode()
+                    self.assertIn("Trading ops status", html)
+                    self.assertIn("No active alerts.", html)
+                with urlopen(f"http://127.0.0.1:{port}/hub", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    hub_html = resp.read().decode()
+                    self.assertIn("YM // Console", hub_html)
+                    self.assertIn("os-tabs", hub_html)
+                    self.assertIn("01 / Paper Trading Bot", hub_html)
+                with urlopen(f"http://127.0.0.1:{port}/eod", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    eod_html = resp.read().decode()
+                    self.assertIn("End-of-Day Summary", eod_html)
+                with urlopen(f"http://127.0.0.1:{port}/summary", timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    summary = json.load(resp)
+                    self.assertEqual(len(summary["paper"]["forward_iex"]["equity_history"]), 0)  # seeded minimal row has 1 item not triplet
+
+                # Inject a blocked run and confirm /health immediately flips to HTTP 503.
+                with closing(paper.connect(paper_db)) as db, db:
+                    db.execute(
+                        "INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?)",
+                        ("forward-error/now", "forward-iex",
+                         (now + timedelta(seconds=5)).isoformat(timespec="microseconds"),
+                         "blocked", None, json.dumps({"error": "injected failure"})),
+                    )
+                with self.assertRaises(HTTPError) as ctx:
+                    urlopen(f"http://127.0.0.1:{port}/health", timeout=5)
+                try:
+                    self.assertEqual(ctx.exception.code, 503)
+                    body = json.loads(ctx.exception.read().decode())
+                finally:
+                    ctx.exception.close()
+                self.assertEqual(body["status"], "FAIL")
+                self.assertEqual(body["alerts"][0]["code"], "blocked_run")
+            finally:
+                server.shutdown()
+                server.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()

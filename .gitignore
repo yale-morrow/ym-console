@@ -1,0 +1,16 @@
+Background_Info/
+__pycache__/
+*.py[cod]
+*.sqlite
+*.sqlite3
+*.db
+.env
+*.env
+*.curl
+*.zip
+*.csv
+*.log
+*.ico
+whoop_export/
+CONSOLE_HANDOFF.md
+CONTEXT.md

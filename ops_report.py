@@ -1,0 +1,460 @@
+"""Read-only operational health and reporting for trading paper and research databases."""
+
+import argparse
+from contextlib import closing
+from datetime import datetime, timezone
+from html import escape
+import json
+from pathlib import Path
+import sqlite3
+import sys
+
+import ai_signals
+
+
+def _ro_connect(path):
+    return closing(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True))
+
+
+def _parse_iso(value):
+    if not value:
+        return None
+    stamp = datetime.fromisoformat(value)
+    return stamp.astimezone(timezone.utc) if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)
+
+
+def _age_hours(stamp_str, as_of):
+    stamp = _parse_iso(stamp_str)
+    if stamp is None:
+        return None
+    return max(0.0, (as_of - stamp).total_seconds() / 3600.0)
+
+
+def _add_alert(alerts, level, component, code, message):
+    alerts.append({
+        "level": level,
+        "component": component,
+        "code": code,
+        "message": message,
+    })
+
+
+def _inspect_paper(paper_db, alerts, as_of, max_paper_age_hours):
+    summary = {"present": False}
+    path = Path(paper_db)
+    if not path.exists():
+        _add_alert(alerts, "FAIL", "paper", "missing_db", f"Paper database missing: {path}")
+        return summary
+
+    summary["present"] = True
+    with _ro_connect(path) as db:
+        latest = db.execute(
+            "SELECT id, source, recorded, status, data_day, payload FROM runs ORDER BY recorded DESC LIMIT 1"
+        ).fetchone()
+        if latest is None:
+            _add_alert(alerts, "DEGRADED", "paper", "no_runs", "No runs recorded in paper database")
+            summary["latest_run"] = None
+        else:
+            run_id, source, recorded, status, data_day, payload_raw = latest
+            payload = json.loads(payload_raw)
+            age_h = _age_hours(recorded, as_of)
+            summary["latest_run"] = {
+                "id": run_id,
+                "source": source,
+                "recorded": recorded,
+                "status": status,
+                "data_day": data_day,
+                "age_hours": round(age_h, 2) if age_h is not None else None,
+                "error": payload.get("error"),
+            }
+            if status != "success":
+                _add_alert(
+                    alerts, "FAIL", "paper", "blocked_run",
+                    f"Latest run {run_id} ({source}) status={status}: {payload.get('error', 'unknown error')}",
+                )
+            elif age_h is not None and age_h > max_paper_age_hours:
+                _add_alert(
+                    alerts, "DEGRADED", "paper", "stale_run",
+                    f"Latest run {run_id} is {age_h:.1f}h old (limit {max_paper_age_hours}h)",
+                )
+
+        fwd = db.execute(
+            "SELECT id, source, recorded, data_day, payload FROM runs "
+            "WHERE status='success' AND source='forward-iex' ORDER BY data_day DESC, recorded DESC LIMIT 1"
+        ).fetchone()
+        if fwd:
+            fwd_id, _, fwd_rec, fwd_day, fwd_raw = fwd
+            fwd_data = json.loads(fwd_raw)
+            skips = fwd_data.get("skips") or []
+            if skips:
+                _add_alert(
+                    alerts, "DEGRADED", "paper", "skipped_orders",
+                    f"{len(skips)} skipped order(s) in {fwd_id}; latest={skips[-1]}",
+                )
+            day_equity = [
+                {"portfolio": name, "equity_cents": val, "settled_cents": cash, "shares": sh, "costs_cents": cost}
+                for sess, name, val, cash, sh, _, cost in fwd_data.get("equity", [])
+                if sess == fwd_day
+            ]
+            eq_hist = []
+            raw_eq = fwd_data.get("equity", [])
+            for i in range(0, len(raw_eq), 3):
+                grp = raw_eq[i:i + 3]
+                if len(grp) == 3:
+                    by_name = {r[1]: r[2] for r in grp}
+                    eq_hist.append({
+                        "session": grp[0][0],
+                        "strategy": by_name.get("strategy"),
+                        "cash": by_name.get("cash"),
+                        "buy_hold": by_name.get("buy_hold"),
+                    })
+            summary["forward_iex"] = {
+                "id": fwd_id,
+                "recorded": fwd_rec,
+                "data_day": fwd_day,
+                "fills_count": len(fwd_data.get("fills", [])),
+                "recent_fills": (fwd_data.get("fills") or [])[-10:],
+                "skips": skips,
+                "equity": day_equity,
+                "equity_history": eq_hist[-30:],
+            }
+        else:
+            summary["forward_iex"] = None
+
+        unconfirmed = db.execute(
+            """SELECT i.session, i.portfolio, i.created_utc, i.open_utc
+               FROM forward_intents i
+               LEFT JOIN forward_confirmations c USING(session, portfolio)
+               WHERE c.observed_utc IS NULL
+               ORDER BY i.session, i.portfolio"""
+        ).fetchall()
+        if unconfirmed:
+            _add_alert(
+                alerts, "FAIL", "paper", "unconfirmed_intent",
+                f"{len(unconfirmed)} forward intent(s) lack confirmation: {unconfirmed[0][0]}/{unconfirmed[0][1]}",
+            )
+        summary["unconfirmed_intents"] = [
+            {"session": s, "portfolio": p, "created_utc": cr, "open_utc": op}
+            for s, p, cr, op in unconfirmed
+        ]
+        summary["pending_intents"] = [
+            {"session": s, "portfolio": p, "open_utc": op, "target_long": bool(tl)}
+            for s, p, op, tl in db.execute(
+                """SELECT session, portfolio, open_utc, target_long FROM forward_intents
+                   WHERE open_utc > ? AND session NOT LIKE 'invalidated/%'
+                   ORDER BY open_utc, portfolio""",
+                (as_of.isoformat(timespec="microseconds"),),
+            ).fetchall()
+        ]
+    return summary
+
+
+def _inspect_research(research_db, alerts, as_of, max_research_age_hours):
+    summary = {"present": False}
+    path = Path(research_db)
+    if not path.exists():
+        _add_alert(alerts, "DEGRADED", "research", "missing_db", f"Research database missing: {path}")
+        return summary
+
+    summary["present"] = True
+    with _ro_connect(path) as db:
+        checks = db.execute(
+            "SELECT source, checked, last_success, error, entries FROM checks ORDER BY source"
+        ).fetchall()
+        sources = []
+        errored = 0
+        for source, checked, last_success, error, entries in checks:
+            age_h = _age_hours(last_success, as_of)
+            sources.append({
+                "source": source,
+                "checked": checked,
+                "last_success": last_success,
+                "age_hours": round(age_h, 2) if age_h is not None else None,
+                "error": error,
+                "entries": entries,
+            })
+            if error is not None:
+                errored += 1
+                _add_alert(alerts, "DEGRADED", "research", "feed_error", f"{source}: {error}")
+            elif age_h is None or age_h > max_research_age_hours:
+                _add_alert(
+                    alerts, "DEGRADED", "research", "stale_feed",
+                    f"{source} last succeeded {age_h:.1f}h ago" if age_h is not None else f"{source} has never succeeded",
+                )
+        if checks and errored == len(checks):
+            _add_alert(alerts, "FAIL", "research", "all_feeds_failed", "All research RSS/Atom feeds failed")
+        summary["sources"] = sources
+
+        has_news = db.execute("SELECT 1 FROM sqlite_master WHERE name='market_news'").fetchone()
+        if has_news:
+            news = db.execute("SELECT checked, last_success, error FROM market_news WHERE id=1").fetchone()
+            if news:
+                checked, last_success, error = news
+                age_h = _age_hours(last_success, as_of)
+                summary["market_news"] = {
+                    "checked": checked,
+                    "last_success": last_success,
+                    "age_hours": round(age_h, 2) if age_h is not None else None,
+                    "error": error,
+                }
+                if error is not None:
+                    _add_alert(alerts, "DEGRADED", "research", "news_error", f"Watchlist news error: {error}")
+                elif age_h is None or age_h > max_research_age_hours:
+                    _add_alert(
+                        alerts, "DEGRADED", "research", "stale_news",
+                        f"Watchlist news last succeeded {age_h:.1f}h ago" if age_h is not None else "Watchlist news has never succeeded",
+                    )
+        has_items = db.execute("SELECT 1 FROM sqlite_master WHERE name='research_items_v1'").fetchone()
+        if has_items:
+            summary["item_counts"] = dict(
+                db.execute("SELECT delivery, count(*) FROM research_items_v1 GROUP BY delivery").fetchall()
+            )
+            summary["recent_news"] = [
+                {"title": t, "publisher": pub, "published": pdate, "symbols": json.loads(syms)}
+                for t, pub, pdate, syms in db.execute(
+                    """SELECT title, publisher, published, symbols FROM research_items_v1
+                       WHERE delivery='Alpaca news'
+                       ORDER BY coalesce(published, first_seen) DESC LIMIT 15"""
+                ).fetchall()
+            ]
+        has_sec = db.execute("SELECT 1 FROM sqlite_master WHERE name='sec_checks_v1'").fetchone()
+        if has_sec:
+            sec_rows = db.execute(
+                "SELECT symbol, checked_utc, last_success_utc, error FROM sec_checks_v1 ORDER BY symbol"
+            ).fetchall()
+            sec_errors = [row for row in sec_rows if row[3] is not None]
+            for sym, _, _, err in sec_errors:
+                _add_alert(alerts, "DEGRADED", "research", "sec_edgar_error", f"SEC EDGAR {sym}: {err}")
+            summary["sec_edgar"] = {
+                "tracked_checked": len(sec_rows),
+                "errors": len(sec_errors),
+                "filings_count": db.execute("SELECT count(*) FROM sec_filings_v1").fetchone()[0],
+                "recent_filings": [
+                    {"symbol": s, "form": f, "filing_date": fd, "acceptance_utc": ac, "title": ti}
+                    for s, f, fd, ac, ti in db.execute(
+                        "SELECT symbol, form, filing_date, acceptance_utc, title FROM sec_filings_v1 ORDER BY acceptance_utc DESC LIMIT 15"
+                    ).fetchall()
+                ],
+            }
+    return summary
+
+
+def _inspect_cohort(cohort_db, alerts):
+    path = Path(cohort_db)
+    if not path.exists():
+        return {"present": False}
+    with _ro_connect(path) as db:
+        missed = db.execute(
+            "SELECT cohort, arm, session FROM intents WHERE status='missed_deadline' ORDER BY session"
+        ).fetchall()
+        if missed:
+            _add_alert(
+                alerts, "DEGRADED", "cohort", "missed_deadline",
+                f"{len(missed)} cohort intent(s) missed deadline (latest: {missed[-1]})",
+            )
+        latest_eod = db.execute(
+            """SELECT cohort, arm, session, nav_cents, settled_cents, unsettled_cents, receivable_cents
+               FROM equity_history e
+               WHERE session = (SELECT MAX(session) FROM equity_history e2 WHERE e2.cohort=e.cohort AND e2.arm=e.arm)
+               ORDER BY cohort, arm"""
+        ).fetchall()
+        return {
+            "present": True,
+            "missed_deadlines": [{"cohort": c, "arm": a, "session": s} for c, a, s in missed],
+            "latest_equity": [
+                {
+                    "cohort": c, "arm": a, "session": s, "nav_cents": nav,
+                    "settled_cents": st, "unsettled_cents": un, "receivable_cents": rec,
+                }
+                for c, a, s, nav, st, un, rec in latest_eod
+            ],
+        }
+
+
+def _inspect_lab(lab_db):
+    path = Path(lab_db)
+    if not path.exists():
+        return {"present": False}
+    with _ro_connect(path) as db:
+        has_trials = db.execute("SELECT 1 FROM sqlite_master WHERE name='trials'").fetchone()
+        if not has_trials:
+            return {"present": True, "trials": 0, "passed": 0}
+        total = db.execute("SELECT COUNT(*) FROM trials").fetchone()[0]
+        passed = db.execute("SELECT COUNT(*) FROM trials WHERE passed_gate=1").fetchone()[0]
+        top = db.execute(
+            """SELECT campaign_id, substr(trial_key, 1, 10), status, net_pnl_cents, excess_vs_bh_cents, max_drawdown_bps, passed_gate
+               FROM trials ORDER BY excess_vs_bh_cents DESC LIMIT 12"""
+        ).fetchall()
+        return {
+            "present": True,
+            "trials": total,
+            "passed": passed,
+            "top_trials": [
+                {
+                    "campaign_id": c, "trial": t, "status": st,
+                    "net_pnl_cents": pnl, "excess_vs_bh_cents": ex,
+                    "max_drawdown_bps": dd, "passed_gate": bool(pg),
+                }
+                for c, t, st, pnl, ex, dd, pg in top
+            ],
+        }
+
+
+def collect_report(paper_db, research_db=None, cohort_db=None, lab_db=None, *, as_of=None,
+                   max_research_age_hours=6.0, max_paper_age_hours=96.0):
+    """Collect read-only operational health and status across paper, research, cohort, and lab DBs."""
+    now = (as_of or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    paper_path = Path(paper_db)
+    research_path = Path(research_db) if research_db else paper_path.with_name("research.sqlite")
+    cohort_path = Path(cohort_db) if cohort_db else paper_path.with_name("cohort.sqlite")
+    lab_path = Path(lab_db) if lab_db else paper_path.with_name("lab.sqlite")
+    alerts = []
+
+    paper = _inspect_paper(paper_path, alerts, now, max_paper_age_hours)
+    research = _inspect_research(research_path, alerts, now, max_research_age_hours)
+    cohort = _inspect_cohort(cohort_path, alerts)
+    lab = _inspect_lab(lab_path)
+    signals = ai_signals.summarize_signals(research_path)
+
+    levels = {alert["level"] for alert in alerts}
+    status = "FAIL" if "FAIL" in levels else "DEGRADED" if "DEGRADED" in levels else "OK"
+    return {
+        "generated_utc": now.isoformat(timespec="seconds"),
+        "status": status,
+        "alerts": alerts,
+        "paper": paper,
+        "research": research,
+        "cohort": cohort,
+        "lab": lab,
+        "ai_signals": signals,
+    }
+
+
+def render_html(report):
+    """Render a self-contained HTML operations and alert status page."""
+    status = report["status"]
+    badge_bg = {"OK": "#e3f3e9", "DEGRADED": "#fff4d9", "FAIL": "#f8e9e4"}[status]
+    badge_fg = {"OK": "#155339", "DEGRADED": "#7a5300", "FAIL": "#842f27"}[status]
+    parts = [
+        "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>",
+        "<meta http-equiv=refresh content=30><title>Trading ops status</title>",
+        "<style>body{margin:2rem auto;padding:0 1rem;max-width:64rem;font:16px system-ui;background:#f3f6f5;color:#182b25}"
+        "table{width:100%;border-collapse:collapse;background:white;margin:.75rem 0}th,td{padding:.65rem;text-align:left;"
+        "border-bottom:1px solid #dce5e0;white-space:nowrap}.scroll{overflow:auto}h2{margin-top:1.75rem}"
+        f".badge{{display:inline-block;padding:.25rem .75rem;border-radius:1rem;font-weight:700;background:{badge_bg};color:{badge_fg}}}</style>",
+        f"<main><nav><a href='/'>SPY paper</a> · <a href='/cohorts'>Cohorts</a> · "
+        f"<a href='/lab'>Hypothesis lab</a> · <a href='/research'>Research monitor</a> · "
+        f"<a href='/health'>JSON health</a> · <a href='/summary'>Unified API</a></nav>"
+        f"<h1>Trading ops status <span class=badge>{escape(status)}</span></h1>"
+        f"<p>Generated {escape(report['generated_utc'])}</p>",
+    ]
+    alerts = report["alerts"]
+    parts.append("<h2>Active alerts</h2>")
+    if not alerts:
+        parts.append("<p>No active alerts.</p>")
+    else:
+        rows = "".join(
+            f"<tr><td>{escape(a['level'])}</td><td>{escape(a['component'])}</td>"
+            f"<td><code>{escape(a['code'])}</code></td><td>{escape(a['message'])}</td></tr>"
+            for a in alerts
+        )
+        parts.append(f"<div class=scroll><table><thead><tr><th>Level</th><th>Component</th><th>Code</th><th>Message</th></tr></thead><tbody>{rows}</tbody></table></div>")
+
+    fwd = (report["paper"] or {}).get("forward_iex")
+    if fwd:
+        parts.append(f"<h2>Forward IEX ({escape(fwd['data_day'])})</h2>")
+        rows = "".join(
+            f"<tr><td>{escape(r['portfolio'])}</td><td>${r['equity_cents']/100:,.2f}</td>"
+            f"<td>${r['settled_cents']/100:,.2f}</td><td>{escape(str(r['shares']))}</td>"
+            f"<td>${r['costs_cents']/100:,.2f}</td></tr>"
+            for r in fwd["equity"]
+        )
+        parts.append(f"<div class=scroll><table><thead><tr><th>Portfolio</th><th>Equity</th><th>Settled</th><th>Shares</th><th>Costs</th></tr></thead><tbody>{rows}</tbody></table></div>")
+
+    pending = (report["paper"] or {}).get("pending_intents") or []
+    if pending:
+        parts.append("<h2>Queued next-open intents</h2>")
+        rows = "".join(
+            f"<tr><td>{escape(p['session'])}</td><td>{escape(p['portfolio'])}</td>"
+            f"<td>{escape(p['open_utc'])}</td><td>{'LONG' if p['target_long'] else 'CASH'}</td></tr>"
+            for p in pending
+        )
+        parts.append(f"<div class=scroll><table><thead><tr><th>Session</th><th>Portfolio</th><th>Open UTC</th><th>Target</th></tr></thead><tbody>{rows}</tbody></table></div>")
+
+    sources = (report["research"] or {}).get("sources") or []
+    if sources:
+        parts.append("<h2>Research feeds</h2>")
+        rows = "".join(
+            f"<tr><td>{escape(s['source'])}</td><td>{escape(s['error'] or 'OK')}</td>"
+            f"<td>{escape(str(s['age_hours']) + 'h' if s['age_hours'] is not None else 'never')}</td>"
+            f"<td>{s['entries']}</td></tr>"
+            for s in sources
+        )
+        parts.append(f"<div class=scroll><table><thead><tr><th>Source</th><th>Status</th><th>Last success age</th><th>Entries</th></tr></thead><tbody>{rows}</tbody></table></div>")
+    return ("".join(parts) + "</main></html>").encode()
+
+
+def render_markdown(report):
+    """Render a concise Markdown summary suitable for terminal or chat digests."""
+    lines = [f"### Trading Ops Status: **{report['status']}** ({report['generated_utc']})"]
+    if report["alerts"]:
+        lines.append("\n**Alerts:**")
+        for a in report["alerts"]:
+            lines.append(f"- **[{a['level']}]** `{a['component']}/{a['code']}`: {a['message']}")
+    else:
+        lines.append("\n- No active alerts.")
+
+    latest = (report["paper"] or {}).get("latest_run")
+    if latest:
+        lines.append(
+            f"\n**Latest Paper Run:** `{latest['id']}` (`{latest['status']}`, "
+            f"data_day=`{latest['data_day']}`, age={latest['age_hours']}h)"
+        )
+    fwd = (report["paper"] or {}).get("forward_iex")
+    if fwd:
+        eq = ", ".join(f"{r['portfolio']}=${r['equity_cents']/100:,.2f}" for r in fwd["equity"])
+        lines.append(f"**Forward Equity ({fwd['data_day']}):** {eq} (fills={fwd['fills_count']})")
+    pending = (report["paper"] or {}).get("pending_intents") or []
+    if pending:
+        queued = ", ".join(f"{p['portfolio']}->{'LONG' if p['target_long'] else 'CASH'}" for p in pending)
+        lines.append(f"**Pending Open ({pending[0]['session']}):** {queued}")
+    news = (report["research"] or {}).get("market_news")
+    if news:
+        lines.append(
+            f"**Research Watchlist News:** error={news['error'] or 'none'}, age={news['age_hours']}h"
+        )
+    sec = (report["research"] or {}).get("sec_edgar")
+    if sec:
+        lines.append(f"**SEC EDGAR:** tracked={sec['tracked_checked']}, filings={sec['filings_count']}, errors={sec['errors']}")
+    coh = report.get("cohort") or {}
+    if coh.get("present"):
+        lines.append(
+            f"**Multi-ETF Cohort:** arms={len(coh.get('latest_equity', []))}, missed={len(coh.get('missed_deadlines', []))}"
+        )
+    lab = report.get("lab") or {}
+    if lab.get("present"):
+        lines.append(f"**Hypothesis Lab:** trials={lab.get('trials', 0)}, passed_gate={lab.get('passed', 0)}")
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("paper_db")
+    parser.add_argument("--research-db")
+    parser.add_argument("--cohort-db")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--markdown", action="store_true")
+    parser.add_argument("--strict", action="store_true")
+    args = parser.parse_args(argv)
+    report = collect_report(args.paper_db, args.research_db, args.cohort_db)
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(render_markdown(report))
+    if args.strict and report["status"] != "OK":
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

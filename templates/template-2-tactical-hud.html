@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>02 · Neutra Glass &amp; Telemetry — 4-Zone Command</title>
+<style>
+  :root{
+    --bg:#090d12; --glass:#0e141c; --glass-2:#0b1017; --rule:#1a2533; --rule-hi:#26384d;
+    --ink:#ebe7de; --dim:#8397ad; --cyan:#5cb8d6; --sage:#4ebd8a; --copper:#d67b4d; --ochre:#e2aa4a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:linear-gradient(180deg,#0c121a 0%,var(--bg) 100%);color:var(--ink);font:12.5px/1.4 'Inter',system-ui,sans-serif}
+  .mono{font-family:'JetBrains Mono',Consolas,monospace;font-variant-numeric:tabular-nums}
+  .frame{display:grid;grid-template-columns:56px minmax(0,1fr);min-height:100vh}
+  .rail{background:#070a0e;border-right:1px solid var(--rule);display:flex;flex-direction:column;align-items:center;padding:14px 0;gap:14px}
+  .rail-mark{width:34px;height:34px;border:1px solid var(--cyan);color:var(--cyan);display:grid;place-items:center;font-weight:800;font-size:11px;letter-spacing:.08em}
+  .rail-btn{width:36px;height:36px;border:1px solid var(--rule);background:var(--glass);color:var(--dim);display:grid;place-items:center;font-size:10px;font-weight:700;text-decoration:none}
+  .rail-btn.active{border-color:var(--cyan);color:var(--ink);background:#12202e}
+
+  .main{display:flex;flex-direction:column;min-width:0}
+  .top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:10px 18px;border-bottom:1px solid var(--rule);background:var(--glass-2)}
+  .top-title{display:flex;align-items:baseline;gap:12px}
+  .top-title h1{margin:0;font-size:13px;letter-spacing:.12em;text-transform:uppercase}
+  .status-bar{display:flex;flex-wrap:wrap;gap:14px;align-items:center;font-size:11px;color:var(--dim)}
+  .pill{padding:3px 9px;border:1px solid #1b4d3b;background:#0a221a;color:var(--sage);font-weight:700;letter-spacing:.08em}
+
+  .quads{flex:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(385px,1fr);gap:1px;background:var(--rule)}
+  .quad{background:var(--glass);padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+  .q-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--rule-hi);padding-bottom:7px}
+  .q-head h2{margin:0;font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--cyan)}
+  .q-head span{font-size:10px;color:var(--dim);letter-spacing:.08em;text-transform:uppercase}
+
+  .strip-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  .cell{background:var(--glass-2);border:1px solid var(--rule);padding:8px 9px}
+  .cell label{display:block;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+  .cell strong{display:block;margin-top:3px;font-size:15px}
+  .cell small{display:block;font-size:10px;color:var(--dim);margin-top:2px}
+  .pos{color:var(--sage)}.neg{color:var(--copper)}.warn{color:var(--ochre)}
+
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;min-width:0}
+  .box{background:var(--glass-2);border:1px solid var(--rule);padding:10px;min-width:0}
+  .box-t{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);margin-bottom:6px;display:flex;justify-content:space-between}
+  .scroll{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:11.5px}
+  th,td{padding:5px;border-bottom:1px solid var(--rule);text-align:left;white-space:nowrap}
+  th{color:var(--dim);font-size:9.5px;text-transform:uppercase;letter-spacing:.07em}
+  tr:last-child td{border-bottom:0}
+  svg.wave{width:100%;height:74px;display:block;background:#080b10;border:1px solid var(--rule)}
+
+  @media(max-width:1020px){.quads{grid-template-columns:1fr}.two{grid-template-columns:1fr}}
+  @media(max-width:640px){.frame{grid-template-columns:1fr}.rail{flex-direction:row;justify-content:center;border-right:0;border-bottom:1px solid var(--rule);padding:8px}.strip-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<div class="frame">
+  <aside class="rail mono">
+    <div class="rail-mark">YM</div>
+    <a class="rail-btn active" href="#all" title="All 4 Zones">ALL</a>
+    <a class="rail-btn" href="#z1" title="Trading">01</a>
+    <a class="rail-btn" href="#z2" title="Lab">02</a>
+    <a class="rail-btn" href="#z3" title="Fit_Dash">03</a>
+    <a class="rail-btn" href="#z4" title="Bet/Ops">04</a>
+  </aside>
+
+  <div class="main">
+    <header class="top">
+      <div class="top-title">
+        <h1>Neutra Pavilion // 4-Zone Telemetry Grid</h1>
+        <span class="mono" style="font-size:11px;color:var(--dim)">EQUAL-SPACE ARCHITECTURE · 127.0.0.1:8817</span>
+      </div>
+      <div class="status-bar mono">
+        <span>SPY $728.11</span>
+        <span>IWM $275.83</span>
+        <span>EFA $101.57</span>
+        <span>VWO $54.24</span>
+        <span class="pill">OPS OK · 0 ALERTS</span>
+      </div>
+    </header>
+
+    <div class="quads">
+      <!-- ZONE 01 -->
+      <section class="quad" id="z1">
+        <div class="q-head"><h2>01 · Trading Paper &amp; Cohorts</h2><span class="mono">DEC 4 CLOSE · MON DEC 7 OPEN</span></div>
+        <div class="strip-4 mono">
+          <div class="cell"><label>Strategy</label><strong class="neg">$989.99</strong><small>−$10.01 vs start</small></div>
+          <div class="cell"><label>Cash Arm</label><strong class="pos">$1,000.00</strong><small>+$10.01 spread</small></div>
+          <div class="cell"><label>Buy &amp; Hold</label><strong>$989.99</strong><small>1 SPY @ $738.17</small></div>
+          <div class="cell"><label>Dec 7 Intent</label><strong class="warn">SELL SPY</strong><small>Exit to cash</small></div>
+        </div>
+        <div class="two">
+          <div class="box">
+            <div class="box-t mono"><span>SPY SMA20 Curve</span><span>HIST $963.77</span></div>
+            <svg class="wave" viewBox="0 0 260 74" preserveAspectRatio="none">
+              <defs><linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#5cb8d6" stop-opacity=".28"/><stop offset="100%" stop-color="#5cb8d6" stop-opacity="0"/></linearGradient></defs>
+              <polygon fill="url(#g2)" points="8,28 90,23 172,20 252,54 252,74 8,74"/>
+              <polyline fill="none" stroke="#5cb8d6" stroke-width="2" points="8,28 90,23 172,20 252,54"/>
+              <line x1="0" y1="28" x2="260" y2="28" stroke="#26384d" stroke-dasharray="3 3"/>
+            </svg>
+          </div>
+          <div class="box">
+            <div class="box-t mono"><span>4-ETF Delayed SIP Cohort</span><span>DEC 7</span></div>
+            <div class="scroll">
+              <table class="mono">
+                <thead><tr><th>Symbol</th><th>Close</th><th>CA</th><th>63d</th></tr></thead>
+                <tbody>
+                  <tr><td>SPY</td><td>$728.11</td><td>3</td><td>NEG</td></tr>
+                  <tr><td>IWM</td><td>$275.83</td><td>2</td><td>NEG</td></tr>
+                  <tr><td>EFA</td><td>$101.57</td><td>1</td><td>NEG</td></tr>
+                  <tr><td>VWO</td><td>$54.24</td><td>2</td><td>NEG</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="box">
+          <div class="box-t mono"><span>Ledger &amp; Confirmation Audit</span><span>T+1 SETTLEMENT</span></div>
+          <div class="scroll">
+            <table class="mono">
+              <thead><tr><th>Session</th><th>Strategy</th><th>Cash</th><th>Buy &amp; Hold</th><th>Fills / State</th></tr></thead>
+              <tbody>
+                <tr><td>2026-12-04</td><td>$989.99</td><td>$1,000.00</td><td>$989.99</td><td>Confirmed · Exit Dec 7</td></tr>
+                <tr><td>2026-12-03</td><td>$1,000.86</td><td>$1,000.00</td><td>$1,000.86</td><td>Confirmed · Held 1 SPY</td></tr>
+                <tr><td>2026-12-02</td><td>$1,000.68</td><td>$1,000.00</td><td>$1,000.68</td><td>2 fills @ $738.17 ($0.22 cost)</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ZONE 02 -->
+      <section class="quad" id="z2">
+        <div class="q-head"><h2>02 · Hypothesis Lab &amp; EDGAR Research</h2><span class="mono">5 TRIALS · 405 RESEARCH ITEMS</span></div>
+        <div class="strip-4 mono">
+          <div class="cell"><label>Campaign</label><strong>5 / 6</strong><small>sip-baseline-2026q4</small></div>
+          <div class="cell"><label>Passed Gate</label><strong class="warn">0 PASS</strong><small>Preserves cash</small></div>
+          <div class="cell"><label>SEC EDGAR</label><strong class="pos">28</strong><small>15 CIKs · 0 errors</small></div>
+          <div class="cell"><label>Feed Age</label><strong class="pos">1.56h</strong><small>News 166 · arXiv 152</small></div>
+        </div>
+        <div class="box">
+          <div class="box-t mono"><span>All Registered Trials (Aug 3 – Dec 4 · 3 bps/side)</span><span>SEALED REGISTRY</span></div>
+          <div class="scroll">
+            <table class="mono">
+              <thead><tr><th>ID</th><th>Strategy</th><th>Net</th><th>B&amp;H</th><th>Excess</th><th>MaxDD</th><th>Gate</th></tr></thead>
+              <tbody>
+                <tr><td>300ebe3a16</td><td>edgar_momentum 20w</td><td>$0.00</td><td>−$7.77</td><td class="pos">+$7.77</td><td>0.00%</td><td>NO</td></tr>
+                <tr><td>b49a62f4cd</td><td>momentum 63w</td><td class="neg">−$7.19</td><td>−$7.77</td><td class="pos">+$0.58</td><td>1.16%</td><td>NO</td></tr>
+                <tr><td>4ac62fba9d</td><td>momentum 20w</td><td class="neg">−$12.40</td><td>−$7.77</td><td class="neg">−$4.63</td><td>2.35%</td><td>NO</td></tr>
+                <tr><td>d4d0f89687</td><td>sma_cross 20d (20%)</td><td class="neg">−$14.41</td><td>−$7.77</td><td class="neg">−$6.64</td><td>1.87%</td><td>NO</td></tr>
+                <tr><td>1d20853ac2</td><td>sma_cross 20d (100%)</td><td class="neg">−$70.34</td><td>−$40.54</td><td class="neg">−$29.80</td><td>9.05%</td><td>NO</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="box">
+          <div class="box-t mono"><span>Point-in-Time Sources</span><span>ACCEPTANCE &le; AS_OF</span></div>
+          <div class="scroll">
+            <table class="mono">
+              <thead><tr><th>Delivery</th><th>Items</th><th>Credibility</th><th>Last Sync</th></tr></thead>
+              <tbody>
+                <tr><td>SEC EDGAR Filings</td><td>28</td><td>Primary</td><td>1.56h OK</td></tr>
+                <tr><td>Alpaca Watchlist News</td><td>166</td><td>Reported</td><td>1.56h OK</td></tr>
+                <tr><td>arXiv Quantitative Finance</td><td>152</td><td>Preliminary</td><td>1.56h OK</td></tr>
+                <tr><td>LEAN / TradingAgents / SEC RSS</td><td>59</td><td>Primary</td><td>1.56h OK</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ZONE 03 -->
+      <section class="quad" id="z3">
+        <div class="q-head"><h2>03 · Fit_Dash (Health &amp; Strength)</h2><span class="mono">APP SCHEMA PREVIEW (DEMO VALUES)</span></div>
+        <div class="strip-4 mono">
+          <div class="cell"><label>WHOOP Rec</label><strong class="pos">78%</strong><small>HRV 82 ms · RHR 49</small></div>
+          <div class="cell"><label>Sleep Perf</label><strong>84%</strong><small>7h 32m · 1.8h REM</small></div>
+          <div class="cell"><label>Strain</label><strong class="warn">12.4</strong><small>Train as planned</small></div>
+          <div class="cell"><label>Weight</label><strong>174.2</strong><small>lb · −0.6 lb / 14d</small></div>
+        </div>
+        <div class="two">
+          <div class="box">
+            <div class="box-t mono"><span>Weight &amp; Trend</span><span>30D WINDOW</span></div>
+            <svg class="wave" viewBox="0 0 260 74" preserveAspectRatio="none">
+              <polyline fill="none" stroke="#4ebd8a" stroke-width="2" points="10,20 55,23 100,28 145,27 190,34 252,44"/>
+            </svg>
+          </div>
+          <div class="box">
+            <div class="box-t mono"><span>Daily Telemetry</span><span>READY</span></div>
+            <table class="mono">
+              <tbody>
+                <tr><td>Steps</td><td style="text-align:right">8,940</td></tr>
+                <tr><td>Session</td><td style="text-align:right">Upper Strength</td></tr>
+                <tr><td>RIR Target</td><td style="text-align:right">1–2 RIR</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="box">
+          <div class="box-t mono"><span>Active Program Sets (/api/fitness)</span><span>3/5 LOGGED</span></div>
+          <div class="scroll">
+            <table class="mono">
+              <thead><tr><th>Movement</th><th>Prescription</th><th>Last Session</th><th>Today</th></tr></thead>
+              <tbody>
+                <tr><td>Incline DB Press</td><td>3 &times; 6–8</td><td>75 &times; 8 / 8 / 7</td><td>Saved</td></tr>
+                <tr><td>Weighted Pull-Up</td><td>3 &times; 5–8</td><td>+25 &times; 6 / 6 / 5</td><td>Saved</td></tr>
+                <tr><td>Bulgarian Split Squat</td><td>3 &times; 8–10</td><td>50 &times; 10 / 10 / 9</td><td>Saved</td></tr>
+                <tr><td>Seated Cable Row</td><td>3 &times; 10–12</td><td>140 &times; 12 / 11 / 11</td><td>Pending</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ZONE 04 -->
+      <section class="quad" id="z4">
+        <div class="q-head"><h2>04 · Bet Engine &amp; Droplet Ops</h2><span class="mono">LIVE INFRASTRUCTURE + BET SCHEMA</span></div>
+        <div class="strip-4 mono">
+          <div class="cell"><label>Droplet RAM</label><strong class="warn">68.8%</strong><small>661 / 961 MiB</small></div>
+          <div class="cell"><label>Root Disk</label><strong class="pos">27%</strong><small>17G free / 24G</small></div>
+          <div class="cell"><label>Bet Equity</label><strong>$500.00</strong><small>Demo · +3.4% CLV</small></div>
+          <div class="cell"><label>Timers</label><strong class="pos">3 / 3</strong><small>All schedules live</small></div>
+        </div>
+        <div class="two">
+          <div class="box">
+            <div class="box-t mono"><span>Droplet Units</span><span>UBUNTU 24.04</span></div>
+            <table class="mono">
+              <thead><tr><th>Service</th><th>Trigger</th><th>Status</th></tr></thead>
+              <tbody>
+                <tr><td>trading-paper</td><td>17:15 ET</td><td class="pos">OK (0 curl err)</td></tr>
+                <tr><td>trading-cohort</td><td>17:20 ET</td><td class="pos">ARMED DEC 7</td></tr>
+                <tr><td>trading-research</td><td>00/2:07Z</td><td class="pos">OK (64M cap)</td></tr>
+                <tr><td>life-agent-*</td><td>Daemon</td><td class="pos">0 RESTARTS</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="box">
+            <div class="box-t mono"><span>Bet Engine Slate</span><span>DEMO MODULE</span></div>
+            <table class="mono">
+              <thead><tr><th>Event</th><th>Model Edge</th><th>Unit</th></tr></thead>
+              <tbody>
+                <tr><td>NFL Spread #1</td><td class="pos">+2.8%</td><td>$10.00</td></tr>
+                <tr><td>NBA Total #2</td><td class="pos">+1.9%</td><td>$7.50</td></tr>
+                <tr><td>NHL ML #3</td><td>+0.3%</td><td>PASS</td></tr>
+                <tr><td>7D Closing CLV</td><td class="pos">+3.4%</td><td>14 bets</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="box">
+          <div class="box-t mono"><span>Routes &amp; Security Boundary</span><span>LOOPBACK ONLY</span></div>
+          <div class="mono" style="font-size:11px;color:var(--dim);display:flex;flex-wrap:wrap;gap:14px">
+            <span>/ &rarr; 200</span><span>/cohorts &rarr; 200</span><span>/lab &rarr; 200</span><span>/research &rarr; 200</span><span>/ops &rarr; 200</span><span>/health &rarr; 200</span><span>/summary &rarr; JSON</span>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+</body>
+</html>

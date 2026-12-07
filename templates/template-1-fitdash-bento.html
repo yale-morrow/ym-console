@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>01 · Braun / Dieter Rams — 4-Zone Architectural Console</title>
+<style>
+  :root{
+    --canvas:#131416; --surface:#1a1c1f; --surface-alt:#16181b; --rule:#2b2e33; --rule-strong:#3c4047;
+    --ink:#efece4; --ink-dim:#9c988e; --ink-mute:#6f6c64;
+    --signal:#e85d26; --sage:#55b884; --ochre:#d49a3a; --steel:#6b8ea6;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--canvas);color:var(--ink);font:12.5px/1.4 'Inter','Segoe UI',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  .mono{font-family:'JetBrains Mono','Cascadia Mono',Consolas,monospace;font-variant-numeric:tabular-nums}
+  .caps{font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-dim)}
+
+  /* Top Hardware Telemetry Strip */
+  .mast{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:18px;padding:10px 16px;background:var(--surface-alt);border-bottom:1px solid var(--rule-strong)}
+  .brand{display:flex;align-items:center;gap:10px}
+  .dial-dot{width:10px;height:10px;border-radius:50%;background:var(--signal);box-shadow:0 0 0 2px #2c1c16}
+  .brand b{font-size:12px;letter-spacing:.14em;text-transform:uppercase}
+  .ticker-rail{display:flex;flex-wrap:wrap;gap:16px;align-items:center;overflow-x:auto;scrollbar-width:none}
+  .tick{display:flex;align-items:baseline;gap:6px;white-space:nowrap}
+  .tick span{font-size:10px;color:var(--ink-dim);letter-spacing:.08em}
+  .tick strong{font-size:12px}
+  .sys-pill{display:inline-flex;align-items:center;gap:7px;padding:4px 10px;border:1px solid var(--rule-strong);border-radius:3px;background:var(--surface);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase}
+  .led{width:6px;height:6px;border-radius:50%;background:var(--sage)}
+
+  /* Equal 4-Zone Architectural Floorplan */
+  .floorplan{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(390px,1fr);gap:1px;background:var(--rule-strong);border-bottom:1px solid var(--rule-strong)}
+  .zone{background:var(--surface);display:flex;flex-direction:column;min-width:0}
+  .zone-head{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:var(--surface-alt);border-bottom:1px solid var(--rule)}
+  .zone-id{display:flex;align-items:center;gap:9px}
+  .num-tag{font-size:10px;font-weight:700;padding:2px 6px;border:1px solid var(--rule-strong);color:var(--signal);border-radius:2px}
+  .zone-title{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+  .zone-body{padding:12px 14px;display:grid;gap:12px;flex:1;align-content:start}
+
+  /* Braun Metric Strip */
+  .kpi-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule)}
+  .kpi{background:var(--surface-alt);padding:8px 10px}
+  .kpi .v{font-size:16px;font-weight:700;margin-top:3px;display:block}
+  .kpi .d{font-size:10.5px;color:var(--ink-dim);margin-top:1px;display:block}
+  .up{color:var(--sage)}.dn{color:var(--signal)}.warn{color:var(--ochre)}.info{color:var(--steel)}
+
+  /* Split Sub-Panels inside Zones */
+  .split-2{display:grid;grid-template-columns:1.1fr .9fr;gap:12px;min-width:0}
+  .subpanel{border:1px solid var(--rule);background:var(--surface-alt);padding:10px;min-width:0}
+  .subhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:5px;border-bottom:1px solid var(--rule)}
+
+  /* Precision Tables */
+  .scroll{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:11.5px}
+  th,td{padding:5px 6px;border-bottom:1px solid var(--rule);text-align:left;white-space:nowrap}
+  th{font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-dim);font-weight:700}
+  tr:last-child td{border-bottom:0}
+  .chip{display:inline-block;padding:1px 6px;border-radius:2px;font-size:10px;font-weight:700;border:1px solid var(--rule-strong)}
+  .chip.sig{border-color:var(--signal);color:var(--signal)}.chip.ok{border-color:var(--sage);color:var(--sage)}
+
+  /* Braun Stepped Gauge & Charts */
+  svg.plot{width:100%;height:78px;display:block;background:#121315;border:1px solid var(--rule)}
+  .meter-row{display:grid;gap:6px}
+  .meter-item{display:grid;grid-template-columns:108px 1fr 48px;align-items:center;gap:8px;font-size:11px}
+  .track{height:6px;background:#111214;border:1px solid var(--rule);position:relative}
+  .fill{height:100%;background:var(--steel)}.fill.sig{background:var(--signal)}.fill.ok{background:var(--sage)}
+
+  /* Footer Architecture Index */
+  .foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;padding:8px 16px;background:var(--canvas);color:var(--ink-mute);font-size:11px}
+
+  @media(max-width:1060px){.floorplan{grid-template-columns:1fr}.split-2{grid-template-columns:1fr}}
+  @media(max-width:620px){.mast{grid-template-columns:1fr}.kpi-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header class="mast">
+  <div class="brand"><div class="dial-dot"></div><b>YM // SYSTEM 01</b></div>
+  <div class="ticker-rail mono">
+    <div class="tick"><span>SPY SIP</span><strong>$728.11</strong></div>
+    <div class="tick"><span>IWM</span><strong>$275.83</strong></div>
+    <div class="tick"><span>EFA</span><strong>$101.57</strong></div>
+    <div class="tick"><span>VWO</span><strong>$54.24</strong></div>
+    <div class="tick"><span>HOST</span><strong>ubuntu-s-1vcpu · 661/961M</strong></div>
+    <div class="tick"><span>DISK</span><strong>27%</strong></div>
+    <div class="tick"><span>NEXT JOB</span><strong>17:15 ET</strong></div>
+  </div>
+  <div class="sys-pill mono"><span class="led"></span>OPS OK · 0 ALERTS</div>
+</header>
+
+<main class="floorplan">
+  <!-- ZONE 01: TRADING -->
+  <section class="zone">
+    <div class="zone-head">
+      <div class="zone-id"><span class="num-tag mono">01</span><span class="zone-title">Trading Engine · Paper &amp; Cohorts</span></div>
+      <span class="caps mono">IEX LIVE + SIP DELAYED &ge;16M</span>
+    </div>
+    <div class="zone-body">
+      <div class="kpi-4 mono">
+        <div class="kpi"><span class="caps">Strategy NAV</span><span class="v dn">$989.99</span><span class="d">−$10.01 (−1.00%)</span></div>
+        <div class="kpi"><span class="caps">Cash Control</span><span class="v up">$1,000.00</span><span class="d">+$10.01 alpha</span></div>
+        <div class="kpi"><span class="caps">Buy &amp; Hold</span><span class="v">$989.99</span><span class="d">1 SPY · $261.83 cash</span></div>
+        <div class="kpi"><span class="caps">Dec 7 Queue</span><span class="v warn">EXIT CASH</span><span class="d">target_long = 0</span></div>
+      </div>
+
+      <div class="split-2">
+        <div class="subpanel">
+          <div class="subhead"><span class="caps">Forward Books &amp; Intents</span><span class="caps mono">2026-12-04</span></div>
+          <div class="scroll">
+            <table class="mono">
+              <thead><tr><th>Arm</th><th>Equity</th><th>Settled</th><th>Pos</th><th>Dec 7</th></tr></thead>
+              <tbody>
+                <tr><td>strategy</td><td>$989.99</td><td>$261.83</td><td>1 SPY</td><td><span class="chip sig">SELL</span></td></tr>
+                <tr><td>cash</td><td>$1,000.00</td><td>$1,000.00</td><td>0</td><td><span class="chip">HOLD</span></td></tr>
+                <tr><td>buy_hold</td><td>$989.99</td><td>$261.83</td><td>1 SPY</td><td><span class="chip ok">LONG</span></td></tr>
+                <tr><td>cohort-sip</td><td>$1,000.00</td><td>$1,000.00</td><td>7 arms</td><td><span class="chip">DEC 7</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="subpanel">
+          <div class="subhead"><span class="caps">Equity Telemetry</span><span class="caps mono">DEC 2 &rarr; 4</span></div>
+          <svg class="plot" viewBox="0 0 260 78" preserveAspectRatio="none">
+            <line x1="0" y1="30" x2="260" y2="30" stroke="#2b2e33" stroke-dasharray="3 3"/>
+            <polyline fill="none" stroke="#6f6c64" stroke-width="1.5" points="8,30 92,30 176,30 252,30"/>
+            <polyline fill="none" stroke="#e85d26" stroke-width="2" points="8,30 92,24 176,22 252,58"/>
+            <circle cx="252" cy="58" r="3" fill="#e85d26"/>
+          </svg>
+          <div class="caps mono" style="margin-top:6px;display:flex;justify-content:space-between">
+            <span>HIST REPLAY: $963.77 vs $981.04</span><span>COSTS: $0.22</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="subpanel">
+        <div class="subhead"><span class="caps">Multi-ETF Cohort Universe (Armed 2026-12-07 · 63-Day Momentum)</span><span class="caps mono">SIGNAL: CASH</span></div>
+        <div class="scroll">
+          <table class="mono">
+            <thead><tr><th>Ticker</th><th>SIP Close (Dec 4)</th><th>88-Day Sessions</th><th>Corp Actions</th><th>Matched Arm</th><th>Status</th></tr></thead>
+            <tbody>
+              <tr><td>SPY</td><td>$728.11</td><td>88 / 88</td><td>3</td><td>matched_SPY</td><td>Under SMA / Neg 63d</td></tr>
+              <tr><td>IWM</td><td>$275.83</td><td>88 / 88</td><td>2</td><td>matched_IWM</td><td>Neg 63d</td></tr>
+              <tr><td>EFA</td><td>$101.57</td><td>88 / 88</td><td>1</td><td>matched_EFA</td><td>Neg 63d</td></tr>
+              <tr><td>VWO</td><td>$54.24</td><td>88 / 88</td><td>2</td><td>matched_VWO</td><td>Neg 63d</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ZONE 02: RESEARCH & HYPOTHESIS LAB -->
+  <section class="zone">
+    <div class="zone-head">
+      <div class="zone-id"><span class="num-tag mono">02</span><span class="zone-title">Research &amp; Hypothesis Lab</span></div>
+      <span class="caps mono">405 ARCHIVED ITEMS · 5 TRIALS</span>
+    </div>
+    <div class="zone-body">
+      <div class="kpi-4 mono">
+        <div class="kpi"><span class="caps">Lab Budget</span><span class="v">5 / 6</span><span class="d">sip-baseline-2026q4</span></div>
+        <div class="kpi"><span class="caps">Promoted</span><span class="v warn">0 PASS</span><span class="d">Gate: Net&gt;0 &amp; &gt;B&amp;H</span></div>
+        <div class="kpi"><span class="caps">SEC EDGAR</span><span class="v up">28 FILINGS</span><span class="d">15 CIKs · 0 errors</span></div>
+        <div class="kpi"><span class="caps">Feed Queue</span><span class="v info">405</span><span class="d">166 news · 152 arXiv</span></div>
+      </div>
+
+      <div class="subpanel">
+        <div class="subhead"><span class="caps">sip-baseline-2026q4 · Point-in-Time Trial Matrix (Aug 3 – Dec 4)</span><span class="caps mono">3 BPS/SIDE</span></div>
+        <div class="scroll">
+          <table class="mono">
+            <thead><tr><th>Key</th><th>Rule Spec</th><th>Cadence</th><th>Net</th><th>B&amp;H</th><th>Excess</th><th>MaxDD</th><th>Gate</th></tr></thead>
+            <tbody>
+              <tr><td>300ebe3a</td><td>edgar_momentum(20)</td><td>weekly</td><td>$0.00</td><td>−$7.77</td><td class="up">+$7.77</td><td>0.00%</td><td><span class="chip">NO</span></td></tr>
+              <tr><td>b49a62f4</td><td>momentum(63)</td><td>weekly</td><td class="dn">−$7.19</td><td>−$7.77</td><td class="up">+$0.58</td><td>1.16%</td><td><span class="chip">NO</span></td></tr>
+              <tr><td>4ac62fba</td><td>momentum(20)</td><td>weekly</td><td class="dn">−$12.40</td><td>−$7.77</td><td class="dn">−$4.63</td><td>2.35%</td><td><span class="chip">NO</span></td></tr>
+              <tr><td>d4d0f896</td><td>sma_cross(20, 20%)</td><td>daily</td><td class="dn">−$14.41</td><td>−$7.77</td><td class="dn">−$6.64</td><td>1.87%</td><td><span class="chip">NO</span></td></tr>
+              <tr><td>1d20853a</td><td>sma_cross(20, 100%)</td><td>daily</td><td class="dn">−$70.34</td><td>−$40.54</td><td class="dn">−$29.80</td><td>9.05%</td><td><span class="chip">NO</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="subpanel">
+        <div class="subhead"><span class="caps">Source Ingestion &amp; Provenance Health</span><span class="caps mono">AGE: 1.56H</span></div>
+        <div class="meter-row mono">
+          <div class="meter-item"><span>SEC EDGAR (15)</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span>28 OK</span></div>
+          <div class="meter-item"><span>Alpaca News</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span>166 OK</span></div>
+          <div class="meter-item"><span>arXiv q-fin</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span>152 OK</span></div>
+          <div class="meter-item"><span>GitHub / SEC RSS</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span>59 OK</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ZONE 03: FIT_DASH (MODULE SCHEMA + DEMO TELEMETRY) -->
+  <section class="zone">
+    <div class="zone-head">
+      <div class="zone-id"><span class="num-tag mono">03</span><span class="zone-title">Fit_Dash · Biometrics &amp; Strength</span></div>
+      <span class="caps mono">APP SCHEMA PREVIEW (DEMO VALUES)</span>
+    </div>
+    <div class="zone-body">
+      <div class="kpi-4 mono">
+        <div class="kpi"><span class="caps">Recovery</span><span class="v up">78%</span><span class="d">WHOOP · Green zone</span></div>
+        <div class="kpi"><span class="caps">Sleep Perf</span><span class="v info">84%</span><span class="d">7h 32m · 100% debt</span></div>
+        <div class="kpi"><span class="caps">Day Strain</span><span class="v warn">12.4</span><span class="d">Train as planned</span></div>
+        <div class="kpi"><span class="caps">Body Weight</span><span class="v">174.2 lb</span><span class="d">−0.6 lb 14d trend</span></div>
+      </div>
+
+      <div class="split-2">
+        <div class="subpanel">
+          <div class="subhead"><span class="caps">Today's Lift Log (/api/fitness)</span><span class="caps mono">3 / 5 LOGGED</span></div>
+          <table class="mono">
+            <thead><tr><th>Exercise</th><th>Sets</th><th>Top Load</th><th>RIR</th></tr></thead>
+            <tbody>
+              <tr><td>Incline DB Press</td><td>3&times;8</td><td>75 lb</td><td>2</td></tr>
+              <tr><td>Weighted Pull-Up</td><td>3&times;6</td><td>+25 lb</td><td>1</td></tr>
+              <tr><td>Bulgarian Split Sq</td><td>3&times;10</td><td>50 lb</td><td>2</td></tr>
+              <tr><td>Cable Row</td><td>0&times;12</td><td>Last 140</td><td>—</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="subpanel">
+          <div class="subhead"><span class="caps">30-Day Weight Slope</span><span class="caps mono">STEPS: 8,940</span></div>
+          <svg class="plot" viewBox="0 0 260 78" preserveAspectRatio="none">
+            <line x1="0" y1="26" x2="260" y2="26" stroke="#2b2e33" stroke-dasharray="3 3"/>
+            <line x1="0" y1="52" x2="260" y2="52" stroke="#2b2e33" stroke-dasharray="3 3"/>
+            <polyline fill="none" stroke="#55b884" stroke-width="2" points="10,22 45,25 80,29 115,28 150,34 185,39 220,42 252,46"/>
+          </svg>
+          <div class="caps mono" style="margin-top:6px;display:flex;justify-content:space-between">
+            <span>WHOOP SYNC: LIVE</span><span>READINESS: HIGH</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="subpanel">
+        <div class="subhead"><span class="caps">Weekly Split Adherence</span><span class="caps mono">MON–SUN</span></div>
+        <div class="meter-row mono">
+          <div class="meter-item"><span>Upper / Push</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span>2 / 2</span></div>
+          <div class="meter-item"><span>Lower / Hinge</span><div class="track"><div class="fill ok" style="width:100%"></div></div><span>2 / 2</span></div>
+          <div class="meter-item"><span>Zone-2 Cardio</span><div class="track"><div class="fill" style="width:66%"></div></div><span>2 / 3</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ZONE 04: BET ENGINE & DROPLET INFRASTRUCTURE -->
+  <section class="zone">
+    <div class="zone-head">
+      <div class="zone-id"><span class="num-tag mono">04</span><span class="zone-title">Bet Engine &amp; Server Telemetry</span></div>
+      <span class="caps mono">DROPLET LIVE + BET MODULE SCHEMA</span>
+    </div>
+    <div class="zone-body">
+      <div class="kpi-4 mono">
+        <div class="kpi"><span class="caps">Heartbeats</span><span class="v up">OK</span><span class="d">0 curl errs (Dec 5)</span></div>
+        <div class="kpi"><span class="caps">Droplet RAM</span><span class="v warn">68.8%</span><span class="d">661 / 961 MiB · 0 swap</span></div>
+        <div class="kpi"><span class="caps">Bet Bankroll</span><span class="v">$500.00</span><span class="d">Demo slot · +3.4% CLV</span></div>
+        <div class="kpi"><span class="caps">Active Timers</span><span class="v up">3 / 3</span><span class="d">Life-Agent PIDs intact</span></div>
+      </div>
+
+      <div class="split-2">
+        <div class="subpanel">
+          <div class="subhead"><span class="caps">Systemd Services (Live)</span><span class="caps mono">Private VPS</span></div>
+          <table class="mono">
+            <thead><tr><th>Unit</th><th>Schedule</th><th>State</th></tr></thead>
+            <tbody>
+              <tr><td>trading-paper.timer</td><td>17:15 ET</td><td><span class="chip ok">ACTIVE</span></td></tr>
+              <tr><td>trading-cohort.timer</td><td>17:20 ET</td><td><span class="chip ok">ACTIVE</span></td></tr>
+              <tr><td>trading-research.timer</td><td>00/2:07 UTC</td><td><span class="chip ok">ACTIVE</span></td></tr>
+              <tr><td>trading-paper-web</td><td>127.0.0.1:8817</td><td><span class="chip ok">LISTEN</span></td></tr>
+              <tr><td>life-agent-api/worker</td><td>PID 494268/69</td><td><span class="chip ok">0 RST</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="subpanel">
+          <div class="subhead"><span class="caps">Bet Slate Queue (Demo)</span><span class="caps mono">MAX 2% UNIT</span></div>
+          <table class="mono">
+            <thead><tr><th>Market</th><th>Edge</th><th>Stake</th><th>Status</th></tr></thead>
+            <tbody>
+              <tr><td>NFL Spread #1</td><td class="up">+2.8%</td><td>$10.00</td><td>QUEUED</td></tr>
+              <tr><td>NBA Total #2</td><td class="up">+1.9%</td><td>$7.50</td><td>GRADED</td></tr>
+              <tr><td>CFB ML #3</td><td class="dn">−0.4%</td><td>$0.00</td><td>PASS</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="subpanel">
+        <div class="subhead"><span class="caps">API Endpoints &amp; Guardrails</span><span class="caps mono">CASH-ONLY ENFORCED</span></div>
+        <div class="mono" style="font-size:11px;color:var(--ink-dim);display:flex;flex-wrap:wrap;gap:14px">
+          <span>GET /health &rarr; 200 OK</span>
+          <span>GET /summary &rarr; JSON</span>
+          <span>GET /cohorts &rarr; 200 OK</span>
+          <span>GET /lab &rarr; 200 OK</span>
+          <span>LOCAL COMMIT: 2991fc9</span>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="foot mono">
+  <span>YALE MORROW · ARCHITECTURAL COMMAND SPECIFICATION · BRAUN / RAMS EDITION</span>
+  <span>PAPER SIMULATION ONLY · LIVE CAPITAL GATE LOCKED</span>
+</footer>
+</body>
+</html>
