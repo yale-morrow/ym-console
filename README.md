@@ -1,8 +1,8 @@
 # YM // Console
 
-A lightweight, self-hosted personal operations, quantitative paper-trading, biometric analytics, and multi-device telemetry console built in **standard-library Python** and **SQLite** with an OLED Swiss-grid UI.
+My personal all-in-one dashboard for paper trading, workout/WHOOP tracking, and monitoring my PC & server—built in **standard-library Python** and **SQLite** with a clean OLED grid UI.
 
-Designed to run 24/7 on a minimal Linux VPS (`< 30 MB` RSS under a strict `64 MB` systemd memory ceiling) with zero external Python web frameworks.
+Runs 24/7 on a small Linux VPS (`< 30 MB` RAM) with zero external Python web frameworks.
 
 ---
 
