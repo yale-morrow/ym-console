@@ -21,7 +21,7 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install pillow coverage
 
-      - name: Run v1 and v2 unit tests
+      - name: Run v1 unit tests
         run: |
           python -B -m coverage run --source=. --omit='test_*.py,tests/*' -m unittest -v \
             test_device_telemetry \
@@ -36,6 +36,9 @@ jobs:
             test_market_data \
             test_sec_edgar \
             test_hypothesis_lab
+
+      - name: Run v2 unit tests
+        run: |
           python -B -m coverage run --append --source=. --omit='test_*.py,tests/*' \
             -m unittest discover -s tests -v
 

@@ -1,10 +1,17 @@
 """Unit tests for desktop_app.py configuration, icon generation, and tunnel supervisor."""
 
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
+from types import ModuleType
 import unittest
+from unittest.mock import patch
 
-import desktop_app
+from PIL import Image
+
+# These tests do not initialize the system tray or the embedded browser.
+with patch.dict(sys.modules, {name: ModuleType(name) for name in ("pystray", "webview")}):
+    import desktop_app
 
 
 class DesktopAppTests(unittest.TestCase):
@@ -24,6 +31,8 @@ class DesktopAppTests(unittest.TestCase):
             ico = desktop_app.IconFactory.ensure_ico(Path(tmp) / "test.ico")
             self.assertTrue(ico.exists())
             self.assertGreater(ico.stat().st_size, 100)
+            with Image.open(ico) as saved_icon:
+                self.assertEqual(saved_icon.format, "ICO")
 
     def test_tunnel_supervisor_probe_healthy(self):
         cfg = desktop_app.AppConfig()

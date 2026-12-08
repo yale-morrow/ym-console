@@ -102,9 +102,9 @@ class ConsoleBackendUpgradeTests(unittest.TestCase):
         bearer = {"Authorization": "Bearer focus-test"}
         cookie = {"Cookie": AuthGuard.mint_session_cookie().split(";", 1)[0]}
 
-        def call(path, payload=None, headers=None):
+        def call(path, payload=None, headers=None, *, method=None):
             req = Request(base_url + path, headers={"Content-Type": "application/json", **(headers or {})},
-                          data=json.dumps(payload).encode() if payload is not None else None)
+                          data=json.dumps(payload).encode() if payload is not None else None, method=method)
             try:
                 response = urlopen(req, timeout=5)
             except HTTPError as exc:
@@ -115,10 +115,11 @@ class ConsoleBackendUpgradeTests(unittest.TestCase):
         focus_path = "/console/focus"
         heartbeat_path = "/console/device/heartbeat"
         self.assertEqual(call(focus_path)[0], 401)
-        self.assertEqual(call(focus_path, {"enabled": True})[0], 401)
-        self.assertEqual(call(heartbeat_path, {"device_id": "phone"})[0], 401)
-        self.assertEqual(call(focus_path, {"enabled": True}, {**cookie, "Origin": "null"})[0], 403)
-        self.assertEqual(call(heartbeat_path, {"device_id": "phone"}, {**cookie, "Origin": "https://other.example"})[0], 403)
+        # Auth and origin checks reject these requests before reading a body.
+        self.assertEqual(call(focus_path, method="POST")[0], 401)
+        self.assertEqual(call(heartbeat_path, method="POST")[0], 401)
+        self.assertEqual(call(focus_path, headers={**cookie, "Origin": "null"}, method="POST")[0], 403)
+        self.assertEqual(call(heartbeat_path, headers={**cookie, "Origin": "https://other.example"}, method="POST")[0], 403)
         self.assertEqual(call(focus_path, {"enabled": "false"}, bearer)[0], 400)
         self.assertFalse(call(focus_path, headers=bearer)[1]["focus"]["enabled"])
 
