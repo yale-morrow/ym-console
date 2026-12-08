@@ -8,6 +8,7 @@ if ! id trading-paper >/dev/null 2>&1; then useradd --system --home-dir /var/lib
 install -d -m 0755 /opt/trading-paper
 install -d -m 0750 -o trading-paper -g trading-paper /var/lib/trading-paper
 install -m 0644 trading_paper.py paper_ledger.py paper_cohort.py market_data.py ops_report.py sec_edgar.py hypothesis_lab.py ai_signals.py eod_report.py hub_ui.py auth_guard.py console_store.py console_oracle.py gemini_client.py fit_analytics.py fit_oracle.py watchlist_service.py external_connectors.py device_agent.py backup_dbs.py test_paper_ledger.py test_trading_paper.py test_paper_cohort.py test_market_data.py test_ops_report.py test_sec_edgar.py test_hypothesis_lab.py test_ai_signals.py test_console_store.py test_security.py test_device_telemetry.py trading_research.py research_history.py /opt/trading-paper/
+install -m 0644 focus_and_fleet_sync.py zyte_connector.py ym_common.py /opt/trading-paper/
 cd /opt/trading-paper
 runuser -u trading-paper -- python3 -B -m unittest -q test_paper_ledger test_trading_paper test_paper_cohort test_market_data test_ops_report test_sec_edgar test_hypothesis_lab test_ai_signals test_console_store
 runuser -u trading-paper -- python3 -B trading_paper.py fixture /var/lib/trading-paper/paper.sqlite

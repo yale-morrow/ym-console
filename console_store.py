@@ -9,6 +9,7 @@ import re
 import sqlite3
 
 from fit_analytics import FitAnalytics, FitEntry, FitExporter, FitGoals, FitImporter
+from focus_and_fleet_sync import FleetSyncStore
 from watchlist_service import normalize_symbol
 
 VALID_CATEGORIES = ("app", "server", "device", "network", "service", "custom")
@@ -500,6 +501,7 @@ class TileStore:
                 CREATE INDEX IF NOT EXISTS idx_device_history_dev_id
                     ON device_history_v1(device_id, id DESC);
             """)
+            FleetSyncStore(db).init_tables()
             self._migrate_fit_schema(db)
             self._migrate_device_tiles(db)
             if not db.execute("SELECT value FROM meta WHERE key = 'watchlist_seeded'").fetchone():
@@ -735,13 +737,16 @@ class TileStore:
         return f"{hrs // 24}d ago"
 
     @classmethod
-    def _read_devices(cls, db, *, now=None, history_limit=40):
+    def _read_devices(cls, db, *, now=None, history_limit=40, device_id=None):
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='devices_v1'").fetchone():
             return []
         cur_dt = now or datetime.now(timezone.utc)
         if cur_dt.tzinfo is None:
             cur_dt = cur_dt.replace(tzinfo=timezone.utc)
-        rows = db.execute("SELECT * FROM devices_v1 ORDER BY device_id ASC").fetchall()
+        if device_id is None:
+            rows = db.execute("SELECT * FROM devices_v1 ORDER BY device_id ASC").fetchall()
+        else:
+            rows = db.execute("SELECT * FROM devices_v1 WHERE device_id = ?", (device_id,)).fetchall()
         out = []
         for r in rows:
             item = dict(r)
@@ -780,11 +785,31 @@ class TileStore:
         with closing(self._connect(readonly=True)) as db:
             return self._read_devices(db, now=now, history_limit=history_limit)
 
+    def get_focus(self):
+        self.initialize()
+        with closing(self._connect(readonly=True)) as db:
+            return FleetSyncStore(db).get_focus()
+
+    def set_focus(self, payload):
+        if not isinstance(payload, dict) or not isinstance(payload.get("enabled"), bool):
+            raise ValueError("enabled must be a boolean")
+        scope = payload.get("scope", "all")
+        updated_by = payload.get("updated_by", "web")
+        if not all(isinstance(value, str) and value.strip() for value in (scope, updated_by)):
+            raise ValueError("scope and updated_by must be nonempty strings")
+        self.initialize()
+        with closing(self._connect()) as db:
+            return FleetSyncStore(db).set_focus(payload["enabled"], scope=scope.strip(), updated_by=updated_by.strip())
+
     def upsert_device_heartbeat(self, payload, now=None):
-        """Persist a PC/Laptop telemetry heartbeat and prune bounded history."""
+        """Persist a heartbeat and return the legacy device record."""
+        return self.sync_device_heartbeat(payload, now=now)["device"]
+
+    def sync_device_heartbeat(self, payload, now=None):
+        """Persist both heartbeat formats and return the shared focus state."""
         self.initialize()
         p = payload if isinstance(payload, dict) else {}
-        dev_id = _slugify(p.get("device_id") or p.get("hostname") or "device")[:40]
+        dev_id = _slugify(str(p.get("device_id") or p.get("hostname") or "device"))[:40]
         cur_dt = now or datetime.now(timezone.utc)
         if cur_dt.tzinfo is None:
             cur_dt = cur_dt.replace(tzinfo=timezone.utc)
@@ -798,6 +823,8 @@ class TileStore:
         gpu_temp = float(p["gpu_temp_c"]) if p.get("gpu_temp_c") is not None else None
         vram_used = int(p["gpu_vram_used_mb"]) if p.get("gpu_vram_used_mb") is not None else None
         vram_tot = int(p["gpu_vram_total_mb"]) if p.get("gpu_vram_total_mb") is not None else None
+        disk_free = round(float(p.get("disk_free_gb") or 0.0), 1)
+        disk_total = round(float(p.get("disk_total_gb") or 0.0), 1)
         with closing(self._connect()) as db, db:
             db.execute(
                 """INSERT INTO devices_v1
@@ -839,8 +866,8 @@ class TileStore:
                     gpu_temp,
                     vram_used,
                     vram_tot,
-                    round(float(p.get("disk_free_gb") or 0.0), 1),
-                    round(float(p.get("disk_total_gb") or 0.0), 1),
+                    disk_free,
+                    disk_total,
                     round(float(p.get("uptime_hours") or 0.0), 1),
                     json.dumps(procs[:12]),
                     json.dumps(ports[:16]),
@@ -861,8 +888,17 @@ class TileStore:
                    )""",
                 (dev_id, dev_id, DEVICE_HISTORY_MAX_ROWS),
             )
-        devs = self.list_devices(now=cur_dt)
-        return next((d for d in devs if d["device_id"] == dev_id), {})
+            ack = FleetSyncStore(db).record_heartbeat({
+                **p,
+                "device_id": dev_id,
+                "label": p.get("label") or p.get("role") or p.get("hostname"),
+                "ram_pct": p.get("ram_pct", 100 * ram_used / ram_tot if ram_tot else None),
+                "disk_pct": p.get("disk_pct", 100 * (disk_total - disk_free) / disk_total if disk_total else None),
+                "vram_used_gb": p.get("vram_used_gb", vram_used / 1024 if vram_used is not None else None),
+                "vram_total_gb": p.get("vram_total_gb", vram_tot / 1024 if vram_tot is not None else None),
+            }, now=cur_dt, commit=False)
+            device = self._read_devices(db, now=cur_dt, device_id=dev_id)[0]
+            return {**ack, "device": device}
 
     def _safe_read_state(self):
         if not self.db_path.exists():
@@ -891,12 +927,17 @@ class TileStore:
                     fit_goals = self._read_fit_goals(db)
                     fit_summary = FitAnalytics.compute_summary(fit_all, fit_goals)
                     devices = self._read_devices(db)
+                    fleet = FleetSyncStore(db)
+                    focus = fleet.get_focus()
+                    fleet_snapshot = fleet.get_snapshot()
                 return {
                     "pages": pages or [p.to_dict() for p in DEFAULT_PAGES],
                     "tiles": tiles or [t.to_dict() for t in DEFAULT_TILES],
                     "watchlist": watchlist,
                     "external": external,
                     "devices": devices,
+                    "focus": focus,
+                    "fleet": fleet_snapshot,
                     "fit_logs": fit_all[:2500],
                     "fit_goals": fit_goals,
                     "fit_summary": fit_summary,
@@ -926,6 +967,8 @@ class TileStore:
             ],
             "external": {},
             "devices": [],
+            "focus": {"enabled": False, "scope": "all", "updated_by": "", "updated_utc": ""},
+            "fleet": [],
             "fit_logs": [],
             "fit_goals": FitGoals().to_dict(),
             "fit_summary": FitAnalytics.compute_summary([], FitGoals()),
@@ -1091,7 +1134,11 @@ class TileStore:
                 )
 
     def get_external_cache(self):
-        return self._safe_read_state().get("external", {})
+        try:
+            with closing(self._connect(readonly=True)) as db:
+                return self._read_external_rows(db)
+        except sqlite3.Error:
+            return {}
 
     def save_external_cache(self, source_id, payload, error=""):
         self.initialize()

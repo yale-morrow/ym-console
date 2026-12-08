@@ -48,9 +48,13 @@ class HttpResult:
 class HttpClient:
     """Thin stdlib urllib wrapper providing uniform headers, timeouts, and error handling."""
 
-    def __init__(self, user_agent: str = "ym-console/1.0", default_timeout: int = 15) -> None:
+    def __init__(
+        self, user_agent: str = "ym-console/1.0", default_timeout: int = 15,
+        *, max_response_bytes: int | None = None,
+    ) -> None:
         self.user_agent = user_agent
         self.default_timeout = default_timeout
+        self.max_response_bytes = max_response_bytes
 
     def request(
         self,
@@ -72,7 +76,12 @@ class HttpClient:
         try:
             with urllib.request.urlopen(req, timeout=eff_timeout) as resp:
                 status = int(getattr(resp, "status", resp.getcode()))
-                body = resp.read()
+                if self.max_response_bytes is None:
+                    body = resp.read()
+                else:
+                    body = resp.read(self.max_response_bytes + 1)
+                    if len(body) > self.max_response_bytes:
+                        return HttpResult(False, status, b"", safe_url, "Response exceeds size limit")
                 is_ok = (status in ok_statuses) if ok_statuses else (200 <= status < 300)
                 return HttpResult(
                     ok=is_ok,

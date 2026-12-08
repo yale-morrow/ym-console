@@ -7,6 +7,8 @@ Encapsulated in `FleetSyncStore` using `ym_common.utc_now_iso()`.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+import math
 import sqlite3
 import time
 from typing import Any
@@ -61,10 +63,25 @@ class FleetSyncStore:
         )
         self.conn.commit()
 
-    def record_heartbeat(self, payload: dict[str, Any]) -> dict[str, Any]:
+    def record_heartbeat(
+        self, payload: dict[str, Any], *, now: datetime | None = None, commit: bool = True,
+    ) -> dict[str, Any]:
         device_id = str(payload.get("device_id") or "").strip()
         if not device_id:
             raise ValueError("device_id is required")
+        stamp = now or datetime.now(timezone.utc)
+
+        def metric(name):
+            value = payload.get(name)
+            if value is None:
+                return None
+            try:
+                number = float(value)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError(f"{name} must be a finite number") from exc
+            if not math.isfinite(number):
+                raise ValueError(f"{name} must be a finite number")
+            return number
 
         self.conn.execute(
             """
@@ -85,19 +102,20 @@ class FleetSyncStore:
                 str(payload.get("label") or device_id),
                 str(payload.get("conn_type") or "tailscale"),
                 str(payload.get("poll_mode") or "15s"),
-                payload.get("cpu_pct"),
-                payload.get("ram_pct"),
-                payload.get("gpu_temp_c"),
-                payload.get("vram_used_gb"),
-                payload.get("vram_total_gb"),
-                payload.get("battery_pct"),
+                metric("cpu_pct"),
+                metric("ram_pct"),
+                metric("gpu_temp_c"),
+                metric("vram_used_gb"),
+                metric("vram_total_gb"),
+                metric("battery_pct"),
                 None if payload.get("charging") is None else int(bool(payload.get("charging"))),
-                payload.get("disk_pct"),
-                time.time(),
-                utc_now_iso(),
+                metric("disk_pct"),
+                stamp.timestamp(),
+                stamp.isoformat(),
             ),
         )
-        self.conn.commit()
+        if commit:
+            self.conn.commit()
         return {"ok": True, "device_id": device_id, "focus": self.get_focus()}
 
     def get_snapshot(self, *, now_epoch: float | None = None) -> list[dict[str, Any]]:
@@ -131,12 +149,12 @@ class FleetSyncStore:
         return out
 
     def set_focus(self, enabled: bool, *, scope: str = "all", updated_by: str = "web") -> dict[str, Any]:
-        self.conn.execute(
-            "UPDATE focus_state SET enabled=?, scope=?, updated_by=?, updated_utc=? WHERE id=1",
-            (int(bool(enabled)), scope, updated_by, utc_now_iso()),
-        )
-        self.conn.commit()
-        return self.get_focus()
+        with self.conn:
+            self.conn.execute(
+                "UPDATE focus_state SET enabled=?, scope=?, updated_by=?, updated_utc=? WHERE id=1",
+                (int(bool(enabled)), scope, updated_by, utc_now_iso()),
+            )
+            return self.get_focus()
 
     def get_focus(self) -> dict[str, Any]:
         self.conn.row_factory = sqlite3.Row

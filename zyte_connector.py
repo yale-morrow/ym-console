@@ -35,7 +35,9 @@ class ZyteConnector:
         self.storage_base_url = storage_base_url.rstrip("/")
         self.cache = JsonTtlCache(cache_path, ttl_sec=ttl_sec) if cache_path else None
         self.timeout = timeout
-        self.client = client or HttpClient(user_agent=USER_AGENT, default_timeout=timeout)
+        self.client = client or HttpClient(
+            user_agent=USER_AGENT, default_timeout=timeout, max_response_bytes=512 * 1024,
+        )
 
     @staticmethod
     def normalize_item(raw: dict[str, Any]) -> dict[str, Any]:

@@ -34,3 +34,4 @@ Also at every fifth-chat checkpoint (or after major deployments if `git status -
 | 10 | 2026-12-04 (934f2c33) - Archive handoff, workspace reconciliation, 3ab4d7f & heartbeat deploy | Reviewed project context; recorded Dec 4 droplet deployment and monitoring fix |
 | 11 | 2026-12-05 (d51ee2f9) - YM // Console OS Home grid, SQLite tile store, Kindle-style pager | |
 | 12 | 2026-12-06 (1e4919f7) - Fit Dashboard (#fit-dash) schema, analytics, UI, and droplet deploy | |
+| 13 | 2026-12-08 - Zyte cache and cross-device Focus Mode backend integration | |

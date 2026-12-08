@@ -549,11 +549,12 @@ def make_handler(path):
                 "", "hub", "fit", "eod", "fixture", "forward-fixture", "historical-iex",
                 "forward-iex", "research", "cohorts", "lab", "ops", "health",
                 "summary", "console/state", "console/briefing", "console/fit/export", "console/fit/summary",
+                "console/focus",
             )
             if source not in allowed:
                 self.send_error(404)
                 return
-            json_gets = ("console/state", "console/briefing", "console/fit/summary", "console/fit/export", "health", "summary")
+            json_gets = ("console/state", "console/briefing", "console/fit/summary", "console/fit/export", "console/focus", "health", "summary")
             if not self._require_auth(is_json=(source in json_gets)):
                 return
             content_type = "text/html; charset=utf-8"
@@ -567,6 +568,9 @@ def make_handler(path):
                     )
                 elif source == "console/state":
                     self._send_json(200, _full_console_state())
+                    return
+                elif source == "console/focus":
+                    self._send_json(200, {"ok": True, "focus": store.get_focus()})
                     return
                 elif source == "console/briefing":
                     force = (query.get("force", ["0"])[0] or "0") in ("1", "true", "yes")
@@ -639,6 +643,7 @@ def make_handler(path):
                 "console/tiles", "console/tiles/delete",
                 "console/watchlist", "console/watchlist/delete", "console/watchlist/refresh",
                 "console/external/refresh", "console/ask", "console/device/heartbeat",
+                "console/focus",
                 "console/fit", "console/fit/update", "console/fit/delete",
                 "console/fit/goals", "console/fit/import", "console/fit/ask", "console/fit/parse",
             )
@@ -721,6 +726,9 @@ def make_handler(path):
                     if src == "all":
                         connector_hub.refresh_source("github", target=payload.get("github_target", "yale-morrow"))
                         connector_hub.refresh_source("sports", league=payload.get("league", "nba"))
+                        connector_hub.refresh_source("zyte")
+                    elif src == "zyte":
+                        connector_hub.refresh_source("zyte")
                     else:
                         connector_hub.refresh_source(
                             src,
@@ -728,9 +736,10 @@ def make_handler(path):
                             league=payload.get("league", "nba"),
                         )
                     self._send_json(200, {"ok": True, "state": _full_console_state()})
+                elif source == "console/focus":
+                    self._send_json(200, {"ok": True, "focus": store.set_focus(payload)})
                 elif source == "console/device/heartbeat":
-                    device = store.upsert_device_heartbeat(payload)
-                    self._send_json(200, {"ok": True, "device": device})
+                    self._send_json(200, store.sync_device_heartbeat(payload))
                 elif source == "console/fit":
                     log_id = store.add_fit_log(payload)
                     self._send_json(200, {"ok": True, "id": log_id, "state": _full_console_state()})

@@ -142,8 +142,11 @@ class AuthGuard:
             val = str(headers.get(hdr) or "").strip()
             if not val:
                 continue
-            netloc = urlparse(val).netloc.lower()
-            if host and netloc and netloc != host:
+            try:
+                origin = urlparse(val)
+            except ValueError:
+                return False
+            if origin.scheme not in ("http", "https") or not host or origin.netloc.lower() != host:
                 return False
         return True
 

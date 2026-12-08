@@ -10,6 +10,8 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
+from zyte_connector import ZyteConnector
+
 
 NY_TZ = ZoneInfo("America/New_York")
 
@@ -244,6 +246,7 @@ class ConnectorHub:
             "macro": MacroCalendarProvider(),
             "github": GitHubProvider(),
             "sports": SportsScoreboardProvider(),
+            "zyte": ZyteConnector(timeout=4),
         }
 
     def refresh_source(self, source_id, **kwargs):
@@ -251,6 +254,10 @@ class ConnectorHub:
         if not provider:
             raise ValueError(f"Unknown source: {source_id}")
         payload = provider.fetch(**kwargs)
+        if source_id == "zyte" and not payload["ok"]:
+            cached = self.store.get_external_cache().get(source_id, {})
+            if cached.get("items"):
+                payload = {**payload, "source": "stale_cache", "items": cached["items"]}
         self.store.save_external_cache(source_id, payload, error=payload.get("error", ""))
         return payload
 
@@ -286,3 +293,5 @@ class ConnectorHub:
         if self._is_stale(gh, 300, cur):
             target = str(gh.get("target") or github_default)
             self.refresh_source("github", target=target)
+        if "zyte" in self.providers and self._is_stale(cache.get("zyte"), self.ttl.total_seconds(), cur):
+            self.refresh_source("zyte")
