@@ -22,7 +22,7 @@ class VignelliTheme:
   ::-webkit-scrollbar-thumb:hover{background:#eba12a}
   ::-webkit-scrollbar-corner{background:#000000}
 
-  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:12.5px/1.4 'Helvetica Neue','Inter',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:12.5px/1.4 'Helvetica Neue','Inter',system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
   .mono{font-family:'JetBrains Mono','Cascadia Mono',Consolas,monospace;font-variant-numeric:tabular-nums}
   .caps{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
 
@@ -239,6 +239,14 @@ class VignelliTheme:
   .brief-bar{display:none;flex-direction:column;gap:6px;padding:9px 12px;border-bottom:1px solid var(--amber);background:#07080b;font:11px/1.4 'JetBrains Mono',monospace}
   .brief-bar.open{display:flex;animation:pageTurn .14s ease-out}
   .home-strip{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:6px 14px;border-bottom:1px solid var(--rule-hard);background:var(--bg);flex-shrink:0}
+  .focus-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  #focus-toggle[aria-pressed="true"]{border-color:var(--amber);color:var(--amber)}
+  #focus-toggle:disabled{opacity:.55;cursor:default}
+  .fleet-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:8px}
+  .fleet-card,.snippet-row{border:1px solid var(--rule-hard);background:var(--cell-2);padding:8px;overflow-wrap:anywhere}
+  .fleet-card p{margin:5px 0;color:var(--dim)}
+  .snippet-row{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;margin-bottom:6px}
+  .snippet-row code{display:block;color:var(--dim)}
   .tbl-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:7px}
   .tbl-tools input{flex:1;min-width:140px;background:var(--bg);border:1px solid var(--rule-hard);color:var(--ink);padding:4px 7px;font:10.5px/1.2 'JetBrains Mono',monospace}
   .tbl-tools input:focus{outline:none;border-color:var(--amber)}
@@ -260,12 +268,18 @@ class VignelliTheme:
   .oracle-scan{height:2px;background:linear-gradient(90deg,transparent,var(--amber),transparent);background-size:45% 100%;animation:oracleSweep .9s linear infinite}
   @keyframes oracleSweep{from{background-position:-45% 0}to{background-position:145% 0}}
 
+  @media(min-width:2000px){
+    .view-single{max-width:2260px;padding:20px;gap:14px}
+    .tile,.pane{padding:14px 16px}
+    .k b{font-size:17px}
+    table{font-size:12.5px}
+  }
   @media(max-width:1200px){
     .fit-col-8,.fit-col-7,.fit-col-5,.fit-col-4{grid-column:span 12}
     .fit-act-scroll{max-height:320px}
   }
   @media(max-width:1100px){
-    .os-shell{grid-template-columns:1fr;height:auto;overflow:auto}
+    .os-shell{grid-template-columns:minmax(0,1fr);height:auto;overflow:auto}
     .os-rail{border-right:0;border-bottom:1px solid var(--rule-hard)}
     .os-main{height:auto;overflow:visible}
     .tile-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:190px}
@@ -273,15 +287,25 @@ class VignelliTheme:
     .form-grid.fit-4{grid-template-columns:repeat(2,minmax(0,1fr))}
   }
   @media(max-width:640px){
-    body{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+    body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
     .view-single{padding:10px;gap:10px}
-    .tile-grid{grid-template-columns:1fr}
+    .view,.tile-grid{overflow-wrap:anywhere}
+    .tile-grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(190px,auto)}
+    .tile-grid.filtered{grid-auto-rows:minmax(185px,auto)}
     .tile.span-2x1,.tile.span-2x2{grid-column:span 1;grid-row:span 1}
+    .split-even{grid-template-columns:minmax(0,1fr)}
+    .z-head,.pane-t,.fit-seg{flex-wrap:wrap;gap:6px}
     .k4,.form-grid.fit-4,.oracle-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
     .field.span-2{grid-column:span 1}
-    .field input,.field select,.field textarea,.oracle-cmd-row input,.fit-input-sm{font-size:16px;padding:9px 10px}
+    .field input,.field select,.field textarea,.oracle-cmd-row input,.fit-input-sm,.tbl-tools input,.wl-input{font-size:16px;padding:9px 10px;max-width:100%}
+    button,input:not([type=checkbox]):not([type=radio]),select,.nav-item,.raw-links a,.tile-mini-btn,th.th-sort,.fit-act-row,.fit-meter-row{min-height:44px}
+    button:not(.tab-btn):not(.os-btn):not(.cat-btn):not(.nav-item),.tile-mini-btn{min-width:44px}
+    th.th-sort{height:44px}
+    .raw-links a,.tile-mini-btn{display:inline-flex;align-items:center;justify-content:center}
+    .modal-backdrop{padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
+    .modal{max-height:100%;overflow:auto}
     .fit-cmd-bar .os-btn{min-height:44px;padding:8px 10px}
-    .fit-chip,.fit-tag-btn,.fit-lock-btn{min-height:36px;padding:6px 10px;display:inline-flex;align-items:center}
+    .fit-chip,.fit-tag-btn,.fit-lock-btn{padding:6px 10px;display:inline-flex;align-items:center}
     .fit-meter-row{grid-template-columns:64px 1fr 100px;gap:6px}
     .fit-act-row{grid-template-columns:minmax(78px,1fr) 28px 1fr 86px;gap:5px}
   }
@@ -290,6 +314,24 @@ class VignelliTheme:
 
 class ConsoleHtmlBuilder:
     """Composable OOP builder for YM // Console views and reusable grid panes."""
+
+    @staticmethod
+    def render_termius_snippets():
+        snippets = (
+            ("Ubuntu Ops Audit", "sudo bash /opt/trading-paper/scripts/ubuntu_server_audit.sh"),
+            ("Service Status & RAM", "systemctl status trading-paper-web.service --no-pager && "
+             "ps -o pid,rss,vsz,comm -p $(systemctl show -p MainPID --value trading-paper-web.service)"),
+            ("Run Backup & Watchdog", "set -a && source /etc/trading-paper/github.env && set +a && "
+             "python3 /opt/trading-paper/ops_watchdog_backup.py"),
+            ("Restart Console Web Service", "sudo systemctl restart trading-paper-web.service && sleep 2 && "
+             "curl -fsS http://127.0.0.1:8817/console/fit/summary >/dev/null && echo 'Healthy'"),
+        )
+        return "".join(
+            f'<div class="snippet-row"><div><strong>{escape(title)}</strong><code>{escape(command)}</code></div>'
+            f'<button class="fit-chip" type="button" data-copy-snippet aria-label="Copy {escape(title)} command">'
+            'Copy command</button></div>'
+            for title, command in snippets
+        )
 
     @staticmethod
     def header_bar(title, badge, *, ask_scope=""):
@@ -438,6 +480,12 @@ class ConsoleHtmlBuilder:
       <a href="/fit" class="tile-mini-btn" style="text-decoration:none">OPEN /FIT</a>
     </div>
   </div>
+  <div class="home-strip">
+    <div class="focus-controls">
+      <button class="fit-chip" id="focus-toggle" type="button" aria-pressed="false" aria-describedby="focus-status" disabled>Focus Mode</button>
+      <span class="caps mono" id="focus-status" role="status">Syncing…</span>
+    </div>
+  </div>
   <div id="home-brief-panel" class="brief-bar">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
       <strong class="caps" style="color:var(--amber)">MORNING BRIEFING · SLEEP, WORKOUT &amp; SYSTEM</strong>
@@ -573,7 +621,21 @@ class ConsoleHtmlBuilder:
       </div>
     </div>
     <div class="pane">
-      <div class="pane-t"><span class="caps">Device Fleet (PC &amp; Laptop)</span><span class="caps mono" id="t4-fleet-meta">TAILSCALE HEARTBEAT</span></div>
+      <div class="pane-t"><span class="caps">Device Fleet</span><span class="caps mono" id="fleet-status"></span></div>
+      <div class="fit-toolbar" role="group" aria-label="Filter device fleet" style="margin-bottom:8px">
+        <button class="fit-chip active" type="button" data-fleet-filter="all" aria-pressed="true">All</button>
+        <button class="fit-chip" type="button" data-fleet-filter="windows" aria-pressed="false">Windows</button>
+        <button class="fit-chip" type="button" data-fleet-filter="ios" aria-pressed="false">iPhone</button>
+        <button class="fit-chip" type="button" data-fleet-filter="server" aria-pressed="false">Ubuntu Server</button>
+      </div>
+      <div class="fleet-grid" id="fleet-cards"></div>
+    </div>
+    <div class="pane">
+      <div class="pane-t"><span class="caps">Termius Commands</span><span class="caps mono" id="snippet-status" role="status"></span></div>
+      {self.render_termius_snippets()}
+    </div>
+    <div class="pane">
+      <div class="pane-t"><span class="caps">Device Diagnostics</span><span class="caps mono" id="t4-fleet-meta">TAILSCALE HEARTBEAT</span></div>
       <div class="scroll-tall"><table class="mono" id="t4-fleet"></table></div>
     </div>
     <div class="pane">
@@ -4173,6 +4235,34 @@ class ConsoleApp {{
     this._oracles = {{}};
     this._bindEmbeddedViews();
     this._initTablesAndOracles();
+    this.focusRequest = 0;
+    this.focusToggle = document.getElementById("focus-toggle");
+    this.focusStatus = document.getElementById("focus-status");
+    this.focusToggle.addEventListener("click", () => this.syncFocus(!this.focusEnabled));
+    this.fleetFilter = "all";
+    document.querySelectorAll("[data-fleet-filter]").forEach(btn => btn.addEventListener("click", () => {{
+      this.fleetFilter = btn.dataset.fleetFilter;
+      document.querySelectorAll("[data-fleet-filter]").forEach(filter => {{
+        filter.classList.toggle("active", filter === btn);
+        filter.setAttribute("aria-pressed", String(filter === btn));
+      }});
+      this._hydrateFleet();
+    }}));
+    document.querySelectorAll("[data-copy-snippet]").forEach(btn => btn.addEventListener("click", async () => {{
+      const code = btn.closest(".snippet-row").querySelector("code");
+      const status = document.getElementById("snippet-status");
+      try {{
+        await navigator.clipboard.writeText(code.textContent);
+        status.textContent = "Copied to clipboard";
+      }} catch {{
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        status.textContent = "Command selected. Copy it to paste into Termius.";
+      }}
+    }}));
   }}
 
   _initTablesAndOracles() {{
@@ -4509,15 +4599,25 @@ class ConsoleApp {{
 
     this._tables.edgar.setRows((edgar.recent_filings || []).map((f, idx) => ({{...f, _key: `${{f.symbol}}-${{f.form}}-${{idx}}`}})));
     this._tables.news.setRows((res.recent_news || []).map((n, idx) => ({{...n, _key: `${{n.publisher}}-${{idx}}`}})));
+    const zyte = this.consoleState.external?.zyte;
+    const zyteStatus = {{
+      zyte_live: "OK", cache: "CACHED", stale_cache: "STALE CACHE",
+      unconfigured: "UNCONFIGURED", offline_fallback: "UNAVAILABLE",
+    }}[zyte?.source] || (zyte ? (zyte.ok ? "OK" : "UNAVAILABLE") : "WAITING FOR FIRST CHECK");
+    const feeds = (res.sources || []).map(s => [
+      Formatters.esc(s.source),
+      Formatters.age(s.age_hours),
+      `<span class="${{s.error ? "dn" : "up"}}">${{s.error ? "ERROR" : "OK"}}</span>`,
+    ]);
+    feeds.push([
+      "Zyte Catalyst Feed",
+      Formatters.esc(Formatters.time(zyte?._fetched_utc)),
+      `<span class="${{zyte?.ok ? "up" : "warn"}}">${{zyteStatus}}</span> · ${{zyte?.items?.length ?? 0}} items`,
+    ]);
     TableRenderer.render(
       document.getElementById("t3-feeds"),
       ["Feed", "Updated", "Status"],
-      (res.sources || []).map(s => [
-        Formatters.esc(s.source),
-        Formatters.age(s.age_hours),
-        `<span class="${{s.error ? "dn" : "up"}}">${{s.error ? "ERROR" : "OK"}}</span>`,
-      ]),
-      "No feeds recorded yet."
+      feeds
     );
     const sigRows = aiSig.recent || [];
     document.getElementById("t3-sig-meta").textContent = `${{aiSig.count || 0}} PARSED · $${{((aiSig.total_cost_microcents || 0) / 1000000).toFixed(4)}} AI COST`;
@@ -4544,6 +4644,7 @@ class ConsoleApp {{
       "Everything is running normally with zero warnings."
     );
     this._tables.tiles.setRows((this.consoleState.tiles || []).map(t => ({{...t, _key: t.tile_id}})));
+    this._hydrateFleet();
     const devs = this.consoleState.devices || [];
     const onCnt = devs.filter(d => d.online).length;
     const fleetMeta = document.getElementById("t4-fleet-meta");
@@ -4567,6 +4668,73 @@ class ConsoleApp {{
       }}),
       "No device heartbeats received yet. Run device_agent.py on PC or Laptop."
     );
+  }}
+
+  _hydrateFleet() {{
+    const fleet = this.consoleState.fleet || [];
+    const legacy = new Map((this.consoleState.devices || []).map(d => [d.device_id, d]));
+    const cards = fleet.filter(d => {{
+      if (this.fleetFilter === "all") return true;
+      const hints = [d.device_id, d.label, d.conn_type, d.poll_mode, legacy.get(d.device_id)?.os_name].join(" ");
+      if (this.fleetFilter === "ios") return /iphone|\\bios\\b|shortcut/i.test(hints);
+      if (this.fleetFilter === "server") return /ubuntu|linux|droplet|server/i.test(hints);
+      return /windows|surface/i.test(hints);
+    }});
+    document.getElementById("fleet-status").textContent = `${{cards.length}} of ${{fleet.length}} reporting devices`;
+    document.getElementById("fleet-cards").innerHTML = cards.map(d => {{
+      const metrics = [
+        ["CPU", d.cpu_pct, "%"], ["RAM", d.ram_pct, "%"], ["GPU", d.gpu_temp_c, "°C"],
+        ["VRAM", d.vram_used_gb, d.vram_total_gb == null ? " GB" : ` / ${{d.vram_total_gb}} GB`],
+        ["Disk", d.disk_pct, "%"], ["Battery", d.battery_pct, d.charging ? "% (charging)" : "%"],
+      ].filter(([, value]) => Number.isFinite(value))
+        .map(([label, value, unit]) => `${{label}} ${{value}}${{unit}}`).join(" · ");
+      const live = d.status === "LIVE";
+      const status = live && d.poll_mode !== "15s" ? "CHECKED IN" : d.status;
+      return `<article class="fleet-card mono">
+        <div class="pane-t"><strong>${{Formatters.esc(d.label || d.device_id)}}</strong>
+          <span class="${{live ? "up" : "warn"}}">${{Formatters.esc(status)}}</span></div>
+        <p>${{Formatters.esc([d.conn_type, d.poll_mode].filter(Boolean).join(" · "))}}</p>
+        <p>${{Formatters.esc(metrics || "No metrics reported")}}</p>
+        <p>Last check-in ${{Formatters.esc(Formatters.time(d.updated_utc))}}</p>
+      </article>`;
+    }}).join("") || (fleet.length ? "No devices match this filter." : "Waiting for device heartbeats.");
+  }}
+
+  async syncFocus(enabled) {{
+    if (this.focusWriting) return;
+    const writing = typeof enabled === "boolean";
+    const request = ++this.focusRequest;
+    if (writing) {{
+      this.focusWriting = true;
+      this.focusToggle.disabled = true;
+      this.focusStatus.textContent = "Saving…";
+    }}
+    try {{
+      const options = {{cache: "no-store", credentials: "same-origin"}};
+      if (writing) {{
+        options.method = "POST";
+        options.headers = {{"Content-Type": "application/json"}};
+        options.body = JSON.stringify({{enabled, scope: "all", updated_by: "web"}});
+      }}
+      const response = await fetch("/console/focus", options);
+      if (!response.ok) throw new Error(`HTTP ${{response.status}}`);
+      const data = await response.json();
+      if (!data.ok || typeof data.focus?.enabled !== "boolean") throw new Error("Invalid response");
+      if (request !== this.focusRequest) return;
+      this.focusEnabled = data.focus.enabled;
+      this.focusToggle.setAttribute("aria-pressed", String(this.focusEnabled));
+      const label = this.focusEnabled ? "ON" : "OFF";
+      if (this.focusStatus.textContent !== label) this.focusStatus.textContent = label;
+    }} catch {{
+      if (request !== this.focusRequest) return;
+      const last = this.focusEnabled === undefined ? "" : ` · last synced ${{this.focusEnabled ? "ON" : "OFF"}}`;
+      this.focusStatus.textContent = (writing ? "Update could not be confirmed" : "Sync unavailable") + last;
+    }} finally {{
+      if (request === this.focusRequest) {{
+        this.focusWriting = false;
+        this.focusToggle.disabled = this.focusEnabled === undefined;
+      }}
+    }}
   }}
 
   async refreshBriefing(force = false) {{
@@ -4629,13 +4797,17 @@ class ConsoleApp {{
 
 const app = new ConsoleApp(INITIAL_REPORT, INITIAL_CONSOLE);
 app.hydrate();
+app.syncFocus();
 if ((INITIAL_CONSOLE.watchlist || []).some(w => !w.price_cents)) {{
   fetch("/console/watchlist/refresh", {{method: "POST"}})
     .then(r => r.ok ? r.json() : null)
     .then(d => {{ if (d && d.ok && d.state) {{ app.consoleState = d.state; app.hydrate(); }} }})
     .catch(() => {{}});
 }}
-setInterval(() => app.refresh(), 20000);
+setInterval(() => {{
+  app.refresh();
+  app.syncFocus();
+}}, 20000);
 </script>
 </body>
 </html>"""
