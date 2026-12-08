@@ -1,0 +1,51 @@
+{
+  "host_label": "YM // Console Droplet (ubuntu-s-1vcpu-1gb-sfo2)",
+  "notes": "Import or paste these 9 snippets into Termius (syncs automatically between Windows and iPhone 17 Pro). None of these touch co-resident services (life-agent-* or cleardns-pro-caddy-1).",
+  "snippets": [
+    {
+      "name": "1. Service Status & RAM Check",
+      "command": "systemctl status trading-paper-web.service --no-pager && ps -o pid,rss,vsz,comm -p $(systemctl show -p MainPID --value trading-paper-web.service)",
+      "description": "Confirms trading-paper-web is active and staying well below the 64 MB MemoryMax cap."
+    },
+    {
+      "name": "2. Last 50 Web Logs",
+      "command": "journalctl -u trading-paper-web.service -n 50 --no-pager",
+      "description": "Quick scan of recent HTTP requests, Ask AI calls, or Python tracebacks."
+    },
+    {
+      "name": "3. Run Hot Backup + Offsite Watchdog",
+      "command": "set -a && source /etc/trading-paper/github.env && set +a && python3 /opt/trading-paper/ops_watchdog_backup.py",
+      "description": "Triggers SQLite hot backup, Azure Blob upload, 14-day pruning, and Honeybadger check-in."
+    },
+    {
+      "name": "4. SQLite Integrity Check",
+      "command": "sqlite3 /var/lib/trading-paper/console.sqlite 'PRAGMA integrity_check;' && sqlite3 /var/lib/trading-paper/paper.sqlite 'PRAGMA integrity_check;'",
+      "description": "Verifies both SQLite databases return 'ok' with zero corruption."
+    },
+    {
+      "name": "5. Tailscale Serve Health",
+      "command": "tailscale status && tailscale serve status",
+      "description": "Confirms private Tailnet HTTPS proxy to 127.0.0.1:8817 is live and public Funnel is OFF."
+    },
+    {
+      "name": "6. Droplet Disk & Memory Pulse",
+      "command": "free -m && df -h / /var/lib/trading-paper /var/backups/trading-paper",
+      "description": "Checks 1 GB RAM headroom and disk space for SQLite backups."
+    },
+    {
+      "name": "7. Repo & Secret Hygiene Check",
+      "command": "cd /opt/trading-paper && git status -s && python3 scripts/secret_guard.py --root .",
+      "description": "Runs the AGENTS.md cleanliness check right on the droplet."
+    },
+    {
+      "name": "8. Safe Web Restart (Isolated)",
+      "command": "sudo systemctl restart trading-paper-web.service && sleep 2 && curl -fsS http://127.0.0.1:8817/console/fit/summary >/dev/null && echo 'YM // Console healthy on 127.0.0.1:8817'",
+      "description": "Restarts ONLY trading-paper-web.service and verifies HTTP 200 without touching life-agent or Caddy."
+    },
+    {
+      "name": "9. Full Ubuntu Server Ops & Update Audit (Read-Only)",
+      "command": "sudo bash /opt/trading-paper/scripts/ubuntu_server_audit.sh",
+      "description": "Runs full read-only scan of apt security updates, kernel/reboot flag, RAM/disk, SQLite integrity, Tailscale Serve, UFW, and co-resident health."
+    }
+  ]
+}

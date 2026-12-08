@@ -1,0 +1,51 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Scan for secrets and forbidden files
+        run: python -B scripts/secret_guard.py --root .
+
+      - name: Install test dependencies
+        run: python -m pip install pillow coverage
+
+      - name: Run v1 and v2 unit tests
+        run: |
+          python -B -m coverage run --source=. --omit='test_*.py,tests/*' -m unittest -v \
+            test_device_telemetry \
+            test_security \
+            test_console_store \
+            test_desktop_app \
+            test_trading_paper \
+            test_ops_report \
+            test_ai_signals \
+            test_paper_ledger \
+            test_paper_cohort \
+            test_market_data \
+            test_sec_edgar \
+            test_hypothesis_lab
+          python -B -m coverage run --append --source=. --omit='test_*.py,tests/*' \
+            -m unittest discover -s tests -v
+
+      - name: Generate coverage report
+        run: python -B -m coverage xml -o coverage.xml
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          files: ./coverage.xml
+          disable_search: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false

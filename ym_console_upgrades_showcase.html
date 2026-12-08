@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="obsidian">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>YM // CONSOLE — SHARP LIVE OS</title>
+  <style>
+    /* Ultra-deep black-green glossy glass (NO matte, razor-sharp 0px edges) + Blanched Almond */
+    :root,
+    html[data-theme="obsidian"] {
+      --bg: #010402;
+      --bg-glow: rgba(46, 196, 108, 0.085);
+      --panel-top: rgba(255, 235, 205, 0.08);
+      --panel-mid: #040D08;
+      --panel-bot: #020704;
+      --panel-2: #06120B;
+      --almond: #FFEBCD;
+      --almond-soft: #E5CEAC;
+      --almond-dim: rgba(255, 235, 205, 0.10);
+      --ink: #FAF0E2;
+      --muted: #7C9284;
+      --line: #12261B;
+      --line-hi: rgba(255, 235, 205, 0.36);
+      --green: #44E584;
+      --amber: #F5B041;
+      --coral: #EE6C4D;
+      --shadow: 0 14px 36px rgba(0, 0, 0, 0.78);
+      --font-ui: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --fast: 80ms linear;
+    }
+
+    * { box-sizing: border-box; border-radius: 0 !important; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      overflow-x: hidden;
+      background:
+        radial-gradient(960px 440px at 15% 0%, var(--bg-glow), transparent 55%),
+        radial-gradient(760px 400px at 88% 0%, rgba(255, 235, 205, 0.065), transparent 55%),
+        var(--bg);
+      color: var(--ink);
+      font-family: var(--font-ui);
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Multi-Screen Container: fluid up to 2260px for Surface Pro 2304x1536, crisp on 1920x1080, safe-area on iPhone 17 Pro */
+    .shell {
+      width: 100%;
+      max-width: 2260px;
+      margin: 0 auto;
+      padding:
+        max(10px, env(safe-area-inset-top))
+        max(clamp(10px, 1.15vw, 22px), env(safe-area-inset-right))
+        max(32px, env(safe-area-inset-bottom))
+        max(clamp(10px, 1.15vw, 22px), env(safe-area-inset-left));
+    }
+
+    /* GLOSSY SPECULAR SHARP PANEL */
+    .gloss {
+      background: linear-gradient(180deg, var(--panel-top) 0%, var(--panel-mid) 14%, var(--panel-bot) 100%);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 235, 205, 0.18);
+      position: relative;
+    }
+    .gloss.hi {
+      border-color: var(--line-hi);
+      box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 235, 205, 0.36);
+    }
+
+    /* TOP BAR — ZERO SIDEBAR */
+    header.topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 8px 12px;
+      margin-bottom: 10px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      color: var(--almond);
+    }
+    .led {
+      width: 9px; height: 9px;
+      background: var(--amber);
+      box-shadow: 0 0 10px var(--amber);
+    }
+    .led.live { background: var(--green); box-shadow: 0 0 12px var(--green); }
+
+    nav.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+    .tab-btn, .pill-btn {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: var(--panel-2);
+      color: var(--muted);
+      padding: 6px 13px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background-color var(--fast), color var(--fast), border-color var(--fast);
+    }
+    .pill-btn { padding: 4px 9px; font-size: 10.5px; }
+    .tab-btn:hover, .pill-btn:hover { color: var(--almond); border-color: var(--line-hi); }
+    .tab-btn.active, .pill-btn.active {
+      background: var(--almond);
+      color: var(--bg);
+      border-color: var(--almond);
+    }
+
+    .top-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--line-hi);
+      background: linear-gradient(180deg, rgba(255,235,205,0.14), rgba(255,235,205,0.04));
+      color: var(--almond);
+      padding: 6px 11px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+      transition: background-color var(--fast), color var(--fast), border-color var(--fast);
+    }
+    .btn:hover { background: var(--almond); color: var(--bg); }
+    .btn.on { background: var(--green); color: #010402; border-color: var(--green); }
+    .btn.warn { border-color: var(--amber); color: var(--amber); }
+
+    /* LIVE CONNECTION BAR */
+    .conn-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 8px 12px;
+      margin-bottom: 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+    .conn-bar input, .search-in {
+      background: var(--bg);
+      border: 1px solid var(--line-hi);
+      color: var(--almond);
+      padding: 5px 9px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      width: 240px;
+      max-width: 100%;
+    }
+    .search-in { width: 210px; }
+
+    /* GRID */
+    .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px; }
+    .c12 { grid-column: span 12; }
+    .c8  { grid-column: span 8; }
+    .c6  { grid-column: span 6; }
+    .c4  { grid-column: span 4; }
+    .c3  { grid-column: span 3; }
+
+    /* Surface Pro Copilot+ (2304x1536 native 3:2 HiDPI) high-clarity boost */
+    @media (min-width: 2000px) {
+      .grid { gap: 14px; }
+      .tile { padding: 16px 18px; }
+      .big { font-size: 32px; }
+      .t-title { font-size: 12.5px; }
+      .t-sub, .readout { font-size: 12.5px; }
+      .tab-btn { padding: 8px 16px; font-size: 12.5px; }
+      .btn { padding: 8px 14px; font-size: 12px; }
+      table.tbl { font-size: 13px; }
+    }
+
+    @media (max-width: 1120px) {
+      .c3 { grid-column: span 6; }
+      .c4, .c8 { grid-column: span 12; }
+    }
+
+    /* iPhone 17 Pro (402x874) & mobile touch ergonomics */
+    @media (max-width: 680px) {
+      .c3, .c6 { grid-column: span 12; }
+      .tab-btn, .btn, .pill-btn { min-height: 44px; padding: 9px 11px; }
+      .conn-bar input, .search-in { width: 100%; min-height: 42px; font-size: 13px; }
+      nav.tabs { width: 100%; }
+      .tab-btn { flex: 1 1 auto; text-align: center; font-size: 10.5px; }
+    }
+
+    .tile { padding: 13px 14px; min-width: 0; }
+    .t-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+      flex-wrap: wrap;
+    }
+    .t-title {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--almond);
+    }
+    .t-sub { font-size: 11.5px; color: var(--muted); }
+    .src-tag { font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
+
+    .big {
+      font-family: var(--font-mono);
+      font-size: 26px;
+      font-weight: 700;
+      color: var(--almond);
+      line-height: 1.1;
+    }
+    .pos { color: var(--green); }
+    .warn-t { color: var(--amber); }
+    .neg { color: var(--coral); }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 8px;
+    }
+    .stat-box {
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      padding: 9px 10px;
+      min-width: 0;
+    }
+    .stat-lbl { font-family: var(--font-mono); font-size: 10px; color: var(--muted); text-transform: uppercase; }
+    .stat-val { font-family: var(--font-mono); font-size: 19px; font-weight: 700; color: var(--almond); margin: 2px 0; }
+
+    .bar { height: 6px; background: var(--line); margin-top: 6px; }
+    .bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--green), var(--almond)); }
+    .bar.amber > i { background: linear-gradient(90deg, var(--amber), var(--almond)); }
+
+    .chart-box {
+      background: var(--bg);
+      border: 1px solid var(--line);
+      padding: 10px;
+    }
+    svg { width: 100%; height: auto; display: block; }
+    .readout { font-family: var(--font-mono); font-size: 11px; color: var(--almond-soft); margin-top: 6px; min-height: 17px; }
+
+    /* SCREEN SWITCHING */
+    section.screen { display: none; }
+    section.screen.active { display: block; }
+
+    /* FOCUS MODE BAR */
+    .focus-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      background: var(--panel-2);
+      border: 1px solid var(--line-hi);
+      padding: 10px 12px;
+    }
+
+    a.ext {
+      text-decoration: none;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 5px 9px;
+      border: 1px solid var(--line-hi);
+      background: var(--panel-2);
+      color: var(--almond-soft);
+      display: inline-block;
+      transition: background-color var(--fast), color var(--fast);
+    }
+    a.ext:hover { background: var(--almond); color: var(--bg); }
+
+    .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    table.tbl { width: 100%; min-width: 520px; border-collapse: collapse; font-family: var(--font-mono); font-size: 11.5px; }
+    table.tbl th {
+      text-align: left;
+      padding: 7px 8px;
+      border-bottom: 1px solid var(--line-hi);
+      color: var(--muted);
+      font-size: 10px;
+      text-transform: uppercase;
+    }
+    table.tbl th button.sort-btn {
+      appearance: none;
+      background: none;
+      border: none;
+      color: inherit;
+      font: inherit;
+      text-transform: uppercase;
+      cursor: pointer;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    table.tbl th button.sort-btn:hover,
+    table.tbl th button.sort-btn.active { color: var(--almond); }
+    table.tbl td { padding: 7px 8px; border-bottom: 1px solid var(--line); }
+
+    .toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+    .row-card {
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .cmd { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); word-break: break-all; margin-top: 3px; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <!-- TOP BAR -->
+    <header class="topbar gloss hi">
+      <div class="brand">
+        <span class="led" id="connLed"></span>
+        <span>YM // CONSOLE</span>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="Dashboard Screens">
+        <button class="tab-btn active" data-tab="home" role="tab" aria-selected="true">Home</button>
+        <button class="tab-btn" data-tab="money" role="tab" aria-selected="false">Money</button>
+        <button class="tab-btn" data-tab="whoop" role="tab" aria-selected="false">WHOOP &amp; Lifting</button>
+        <button class="tab-btn" data-tab="devices" role="tab" aria-selected="false">Devices (Live)</button>
+        <button class="tab-btn" data-tab="watchlist" role="tab" aria-selected="false">Filings &amp; Watchlist</button>
+      </nav>
+
+      <div class="top-right">
+        <span class="src-tag" id="viewportBadge">--</span>
+        <span id="clock">--:--:--</span>
+      </div>
+    </header>
+
+    <!-- HONEST LIVE CONNECTION BAR (ZERO FAKE DATA BY DEFAULT) -->
+    <div class="conn-bar gloss">
+      <div class="toolbar">
+        <span class="t-sub" id="pollLabel">Poll rate: 4x/min (every 15s)</span>
+      </div>
+      <div class="toolbar">
+        <label for="baseUrlInput" class="t-sub">Droplet URL:</label>
+        <input id="baseUrlInput" type="text" value="http://100.71.5.6:8817" />
+        <button class="btn" id="connectBtn" type="button">Connect Live</button>
+        <button class="btn warn" id="schemaBtn" type="button">Preview Layout (Empty-Safe)</button>
+      </div>
+    </div>
+
+    <!-- SCREEN 1: HOME -->
+    <section id="screen-home" class="screen active" role="tabpanel">
+      <div class="grid">
+        <!-- REAL CROSS-DEVICE FOCUS MODE BAR -->
+        <div class="tile gloss hi c12">
+          <div class="t-head">
+            <span class="t-title">Focus Mode (Real Device Sync — Works Anywhere Over Tailscale)</span>
+            <span class="src-tag" id="focusDeviceDetected">Detected: Web Browser</span>
+          </div>
+          <div class="focus-row">
+            <div>
+              <strong style="color:var(--almond);font-size:13.5px;" id="focusStatusText">Focus Mode: OFF</strong>
+              <div class="t-sub" id="focusHelpText">
+                Clicking ON sends POST /console/focus to your droplet: Windows PC &amp; Laptop toggle Focus Assist within 15s via device_agent.py; on iPhone, triggers your Apple Shortcut directly.
+              </div>
+            </div>
+            <div class="toolbar">
+              <button class="btn" id="focusToggleBtn" type="button">Turn Focus ON</button>
+              <button class="btn" id="iphoneFocusBtn" type="button">Run iPhone Shortcut</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ROW 1: 4 REAL ESTABLISHED STATS -->
+        <div class="tile gloss c3">
+          <div class="t-head"><span class="t-title">WHOOP Recovery %</span><span class="src-tag">/console/fit/summary</span></div>
+          <div class="big" id="hRec">--</div>
+          <div class="t-sub" id="hHrv">HRV: -- ms · RHR: -- bpm</div>
+          <div class="bar"><i id="hRecBar" style="width:0%;"></i></div>
+        </div>
+
+        <div class="tile gloss c3">
+          <div class="t-head"><span class="t-title">Paper Account Return</span><span class="src-tag">/console/state</span></div>
+          <div class="big" id="hRet">--</div>
+          <div class="t-sub" id="hCash">Cash: --% · Benchmark SPY: --</div>
+          <div class="bar"><i id="hRetBar" style="width:0%;"></i></div>
+        </div>
+
+        <div class="tile gloss c3">
+          <div class="t-head"><span class="t-title">Droplet RAM Usage</span><span class="src-tag">64 MB cap · 4x/min</span></div>
+          <div class="big" id="hRam">--</div>
+          <div class="t-sub" id="hBackup">Azure Backup: -- · Honeybadger: --</div>
+          <div class="bar amber"><i id="hRamBar" style="width:0%;"></i></div>
+        </div>
+
+        <div class="tile gloss c3">
+          <div class="t-head"><span class="t-title">Live Devices Reporting</span><span class="src-tag">15s heartbeat</span></div>
+          <div class="big" id="hDevCount">0 / 4</div>
+          <div class="t-sub" id="hDevList">Desktop · Laptop · iPhone · Droplet</div>
+          <div class="bar"><i id="hDevBar" style="width:0%;"></i></div>
+        </div>
+
+        <!-- ROW 2: INTERACTIVE CHARTS (HOVER + TAP/CLICK) -->
+        <div class="tile gloss c6">
+          <div class="t-head">
+            <span class="t-title">WHOOP Recovery % &amp; Sleep Hours</span>
+            <div class="toolbar">
+              <button class="pill-btn active" data-whoop-filter="all" type="button">All 7 Days</button>
+              <button class="pill-btn" data-whoop-filter="green" type="button">Green (&gt;=75%)</button>
+            </div>
+          </div>
+          <div class="chart-box">
+            <svg id="homeWhoopSvg" viewBox="0 0 540 165" aria-label="WHOOP Recovery and Sleep"></svg>
+            <div class="readout" id="homeWhoopTip">Waiting for live data from /console/state...</div>
+          </div>
+        </div>
+
+        <div class="tile gloss c6">
+          <div class="t-head">
+            <span class="t-title">Paper Account vs. SPY (Cash-Only)</span>
+            <span class="src-tag">GET /console/state -&gt; trading</span>
+          </div>
+          <div class="chart-box">
+            <svg id="homeTradeSvg" viewBox="0 0 540 165" aria-label="Paper Account vs SPY"></svg>
+            <div class="readout" id="homeTradeTip">Waiting for live data from /console/state...</div>
+          </div>
+        </div>
+
+        <!-- ROW 3: REAL DEVICES ONLY -->
+        <div class="tile gloss c12">
+          <div class="t-head">
+            <span class="t-title">Real Live Devices Only (Stale After 60s · Zero Fake Sensors)</span>
+            <button class="btn" data-jump="devices" type="button">Setup &amp; Live View -&gt;</button>
+          </div>
+          <div class="stat-grid" id="homeFleetGrid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 2: MONEY (SORTABLE & FILTERABLE) -->
+    <section id="screen-money" class="screen" role="tabpanel">
+      <div class="grid">
+        <div class="tile gloss hi c12">
+          <div class="t-head">
+            <span class="t-title">Paper Account Holdings &amp; Cash (GET /console/state)</span>
+            <div class="toolbar">
+              <button class="pill-btn active" data-money-filter="ALL" type="button">All</button>
+              <button class="pill-btn" data-money-filter="HOLD" type="button">Hold</button>
+              <button class="pill-btn" data-money-filter="PARKED" type="button">Cash Parked</button>
+            </div>
+          </div>
+          <div class="stat-grid" id="moneyStats" style="margin-bottom:10px;"></div>
+          <div class="table-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th><button class="sort-btn" data-sort="sym" type="button">Symbol</button></th>
+                  <th><button class="sort-btn" data-sort="role" type="button">Role</button></th>
+                  <th><button class="sort-btn active" data-sort="w" type="button">Weight % ▼</button></th>
+                  <th><button class="sort-btn" data-sort="ret" type="button">Return %</button></th>
+                  <th><button class="sort-btn" data-sort="dd" type="button">Max Dip %</button></th>
+                  <th><button class="sort-btn" data-sort="st" type="button">Status</button></th>
+                </tr>
+              </thead>
+              <tbody id="moneyBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 3: WHOOP & LIFTING -->
+    <section id="screen-whoop" class="screen" role="tabpanel">
+      <div class="grid">
+        <div class="tile gloss hi c6">
+          <div class="t-head">
+            <span class="t-title">Weight Trend (lb) — Gap-Aware (14d+ Dashed)</span>
+            <a class="ext" href="https://deepnote.com/" target="_blank" rel="noopener noreferrer">Deepnote Lab ↗</a>
+          </div>
+          <div class="chart-box">
+            <svg id="weightSvg" viewBox="0 0 500 185" aria-label="Weight Trend"></svg>
+            <div class="readout" id="weightTip">Waiting for /console/fit/summary -&gt; weight_series...</div>
+          </div>
+        </div>
+
+        <div class="tile gloss hi c6">
+          <div class="t-head">
+            <span class="t-title">WHOOP Recovery % by Bedtime Window</span>
+            <a class="ext" href="https://www.jetbrains.com/datagrip/" target="_blank" rel="noopener noreferrer">DataGrip SQLite ↗</a>
+          </div>
+          <div class="chart-box">
+            <svg id="bedSvg" viewBox="0 0 500 185" aria-label="Bedtime vs WHOOP Recovery"></svg>
+            <div class="readout" id="bedTip">Waiting for fit_deep_lab / /console/fit/summary...</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 4: DEVICES (LIVE) -->
+    <section id="screen-devices" class="screen" role="tabpanel">
+      <div class="grid">
+        <div class="tile gloss hi c12">
+          <div class="t-head">
+            <span class="t-title">Live Device Fleet (Only Devices Actually Reporting)</span>
+            <div class="toolbar">
+              <button class="pill-btn active" data-dev-filter="all" type="button">All (4)</button>
+              <button class="pill-btn" data-dev-filter="windows" type="button">Windows</button>
+              <button class="pill-btn" data-dev-filter="ios" type="button">iPhone</button>
+              <button class="pill-btn" data-dev-filter="server" type="button">Ubuntu Server</button>
+            </div>
+          </div>
+          <div class="stat-grid" id="devicesFullGrid"></div>
+        </div>
+
+        <div class="tile gloss c12">
+          <div class="t-head">
+            <span class="t-title">1-Tap Termius Server Commands &amp; Ubuntu Audit</span>
+            <div class="toolbar">
+              <a class="ext" href="https://termius.com/" target="_blank" rel="noopener noreferrer">Termius ↗</a>
+              <a class="ext" href="https://azure.microsoft.com/en-us/free/students/" target="_blank" rel="noopener noreferrer">Azure Backups ↗</a>
+              <a class="ext" href="https://www.honeybadger.io/" target="_blank" rel="noopener noreferrer">Honeybadger ↗</a>
+              <a class="ext" href="https://www.doppler.com/" target="_blank" rel="noopener noreferrer">Doppler ↗</a>
+              <a class="ext" href="https://workingcopy.app/" target="_blank" rel="noopener noreferrer">WorkingCopy ↗</a>
+            </div>
+          </div>
+          <div id="snipBox"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 5: FILINGS & WATCHLIST (FILTERABLE & SEARCHABLE) -->
+    <section id="screen-watchlist" class="screen" role="tabpanel">
+      <div class="tile gloss hi">
+        <div class="t-head">
+          <span class="t-title">SEC Filings, arXiv &amp; Zyte Watchlist</span>
+          <div class="toolbar">
+            <input id="watchSearch" class="search-in" type="search" placeholder="Filter filings or source..." aria-label="Filter watchlist" />
+            <button class="pill-btn active" data-watch-filter="all" type="button">All</button>
+            <button class="pill-btn" data-watch-filter="sec" type="button">SEC EDGAR</button>
+            <button class="pill-btn" data-watch-filter="arxiv" type="button">arXiv</button>
+            <a class="ext" href="https://www.zyte.com/" target="_blank" rel="noopener noreferrer">Zyte Cloud ↗</a>
+            <a class="ext" href="https://www.sec.gov/edgar/searchedgar/companysearch" target="_blank" rel="noopener noreferrer">SEC EDGAR ↗</a>
+            <a class="ext" href="https://arxiv.org/list/q-fin/recent" target="_blank" rel="noopener noreferrer">arXiv Finance ↗</a>
+            <a class="ext" href="https://education.github.com/pack" target="_blank" rel="noopener noreferrer">GitHub Pack ↗</a>
+          </div>
+        </div>
+        <div id="watchBox"></div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    class SvgChartKit {
+      static bindTips(svgEl, selector, tipElId) {
+        const tipEl = document.getElementById(tipElId);
+        svgEl.querySelectorAll(selector).forEach((node) => {
+          const show = () => { tipEl.textContent = node.dataset.tip; };
+          node.setAttribute("tabindex", "0");
+          node.addEventListener("mouseenter", show);
+          node.addEventListener("click", show);
+          node.addEventListener("focus", show);
+        });
+      }
+
+      static renderEmpty(svgId, msg) {
+        document.getElementById(svgId).innerHTML =
+          `<rect x="1" y="1" width="99%" height="98%" fill="none" stroke="var(--line)" stroke-dasharray="4 4" />` +
+          `<text x="50%" y="52%" text-anchor="middle" fill="var(--muted)" font-family="var(--font-mono)" font-size="12">${msg}</text>`;
+      }
+
+      static renderLine(svgId, tipId, series, opts) {
+        const svg = document.getElementById(svgId);
+        const { minV, maxV, width = 480, x0 = 30, y0 = 142, height = 115, secondary = null } = opts;
+        const px = (i) => x0 + (i / Math.max(1, series.length - 1)) * width;
+        const py = (v) => y0 - ((v - minV) / Math.max(1e-6, maxV - minV)) * height;
+        const mainPath = series.map((pt, i) => `${i ? "L" : "M"}${px(i)},${py(pt.val)}`).join(" ");
+        const secPath = secondary
+          ? `<path d="${secondary.map((v, i) => `${i ? "L" : "M"}${px(i)},${py(v)}`).join(" ")}" fill="none" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="4 4" />`
+          : "";
+        const dots = series.map((pt, i) =>
+          `<circle cx="${px(i)}" cy="${py(pt.val)}" r="5" fill="var(--almond)" stroke="var(--green)" stroke-width="2" style="cursor:pointer" data-tip="${pt.tip}" />`
+        ).join("");
+        svg.innerHTML = `${secPath}<path d="${mainPath}" fill="none" stroke="var(--green)" stroke-width="2.5" />${dots}`;
+        SvgChartKit.bindTips(svg, "circle", tipId);
+      }
+
+      static renderGapLine(svgId, tipId, pts, minV, maxV) {
+        const svg = document.getElementById(svgId);
+        const px = (i) => 30 + (i / Math.max(1, pts.length - 1)) * 440;
+        const py = (v) => 155 - ((v - minV) / Math.max(1e-6, maxV - minV)) * 125;
+        let segs = "";
+        for (let i = 1; i < pts.length; i++) {
+          const gap = pts[i].g >= 14;
+          segs += `<line x1="${px(i - 1)}" y1="${py(pts[i - 1].w)}" x2="${px(i)}" y2="${py(pts[i].w)}" stroke="${gap ? "var(--amber)" : "var(--green)"}" stroke-width="${gap ? 1.5 : 2.4}" ${gap ? 'stroke-dasharray="4 4"' : ""} />`;
+        }
+        const dots = pts.map((pt, i) =>
+          `<circle cx="${px(i)}" cy="${py(pt.w)}" r="5" fill="var(--almond)" stroke="var(--green)" stroke-width="2" style="cursor:pointer" data-tip="${pt.d} :: ${pt.w.toFixed(1)} lb (${pt.g}d gap)" />`
+        ).join("");
+        svg.innerHTML = segs + dots;
+        SvgChartKit.bindTips(svg, "circle", tipId);
+      }
+
+      static renderBars(svgId, tipId, bars) {
+        const svg = document.getElementById(svgId);
+        svg.innerHTML = bars.map((b, i) => {
+          const x = 35 + i * 112, h = (b.r / 100) * 120, y = 148 - h;
+          const col = b.r >= 75 ? "var(--green)" : (b.r >= 65 ? "var(--amber)" : "var(--coral)");
+          return `<rect x="${x}" y="${y}" width="64" height="${h}" fill="${col}" style="cursor:pointer" data-tip="${b.l} :: WHOOP Recovery ${b.r}% · HRV ${b.h} ms" />` +
+                 `<text x="${x + 32}" y="${y - 6}" text-anchor="middle" fill="var(--almond)" font-family="var(--font-mono)" font-size="11" font-weight="700">${b.r}%</text>` +
+                 `<text x="${x + 32}" y="168" text-anchor="middle" fill="var(--muted)" font-family="var(--font-mono)" font-size="10">${b.l}</text>`;
+        }).join("");
+        SvgChartKit.bindTips(svg, "rect", tipId);
+      }
+    }
+
+    class ConsoleController {
+      constructor() {
+        this.isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+        this.isWin = /Windows/i.test(navigator.userAgent);
+        this.focusOn = false;
+        this.showingSample = false;
+        this.pollTimer = null;
+        this.currentState = this.emptyState();
+        this.whoopFilter = "all";
+        this.moneyFilter = "ALL";
+        this.moneySort = { key: "w", dir: -1 };
+        this.devFilter = "all";
+        this.watchFilter = "all";
+        this.watchQuery = "";
+        this.snippets = [
+          { n: "1. Full Ubuntu Server Ops & Update Audit (Read-Only)", c: "sudo bash /opt/trading-paper/scripts/ubuntu_server_audit.sh" },
+          { n: "2. Check Server Status & RAM (<64 MB Cap)", c: "systemctl status trading-paper-web.service --no-pager && ps -o pid,rss,vsz,comm -p $(systemctl show -p MainPID --value trading-paper-web.service)" },
+          { n: "3. Run Azure Backup + Honeybadger Ping", c: "set -a && source /etc/trading-paper/github.env && set +a && python3 /opt/trading-paper/ops_watchdog_backup.py" },
+          { n: "4. Safe Isolated Web Restart", c: "sudo systemctl restart trading-paper-web.service && sleep 2 && curl -fsS http://127.0.0.1:8817/console/fit/summary >/dev/null && echo 'Healthy'" }
+        ];
+      }
+
+      emptyState() {
+        return {
+          mode: "EMPTY",
+          whoop: { recovery_pct: null, hrv_ms: null, rhr_bpm: null, days: [], weight: [], bedtime: [] },
+          money: { return_pct: null, spy_pct: null, cash_pct: null, curve: [], holdings: [] },
+          droplet: { ram_mb: null, backup: null, watchdog: null },
+          devices: [
+            { label: "Desktop PC (RTX 3070 · 240Hz)", group: "windows", poll: "15s (4x/min)", status: "WAITING", line1: "CPU: --% · GPU: --°C", line2: "VRAM: -- / 8 GB · Disk: --%", pct: 0 },
+            { label: "Surface Pro Copilot+ (2304x1536)", group: "windows", poll: "15s (4x/min)", status: "WAITING", line1: "Battery: --% · CPU: --%", line2: "RAM: --% · Tailscale: --", pct: 0 },
+            { label: "iPhone 17 Pro", group: "ios", poll: "iOS Shortcut trigger", status: "WAITING", line1: "Battery: --% (on trigger)", line2: "Focus: -- · Last ping: --", pct: 0 },
+            { label: "Ubuntu Droplet (1vCPU/1GB)", group: "server", poll: "15s (4x/min)", status: "WAITING", line1: "RAM: -- / 64 MB", line2: "Azure Backup: -- · Watchdog: --", pct: 0 }
+          ],
+          watchlist: []
+        };
+      }
+
+      sampleState() {
+        return {
+          mode: "SAMPLE",
+          whoop: {
+            recovery_pct: 74, hrv_ms: 93, rhr_bpm: 51,
+            days: [
+              { d: "D-6", rec: 78, sleep: 7.9 }, { d: "D-5", rec: 71, sleep: 7.2 },
+              { d: "D-4", rec: 82, sleep: 8.1 }, { d: "D-3", rec: 66, sleep: 6.8 },
+              { d: "D-2", rec: 74, sleep: 7.7 }, { d: "D-1", rec: 84, sleep: 8.2 },
+              { d: "Today", rec: 74, sleep: 7.75 }
+            ],
+            weight: [
+              { d: "Feb 3", w: 159.0, g: 0 }, { d: "Mar 12", w: 157.8, g: 37 },
+              { d: "Apr 10", w: 156.6, g: 29 }, { d: "Jun 18", w: 155.4, g: 69 },
+              { d: "Sep 24", w: 154.1, g: 98 }, { d: "Nov 3", w: 153.2, g: 40 }
+            ],
+            bedtime: [
+              { l: "<23:30", r: 82, h: 102 }, { l: "23:30-00:00", r: 76, h: 95 },
+              { l: "00:00-00:30", r: 67, h: 86 }, { l: ">00:30", r: 56, h: 74 }
+            ]
+          },
+          money: {
+            return_pct: 6.84, spy_pct: 5.10, cash_pct: 34.0,
+            curve: [
+              { l: "W1", p: 100, s: 100 }, { l: "W2", p: 101.4, s: 101.1 },
+              { l: "W3", p: 102.8, s: 102.0 }, { l: "W4", p: 101.9, s: 99.4 },
+              { l: "W5", p: 104.2, s: 102.1 }, { l: "W6", p: 106.84, s: 105.1 }
+            ],
+            holdings: [
+              { sym: "CASH", role: "Safe Cash",  w: 34.0, ret: 1.15, dd: 0.0,  st: "PARKED" },
+              { sym: "SPY",  role: "S&P 500",    w: 28.0, ret: 5.10, dd: -3.8, st: "HOLD" },
+              { sym: "QQQ",  role: "Nasdaq 100", w: 22.0, ret: 8.90, dd: -4.9, st: "HOLD" },
+              { sym: "GLD",  role: "Gold",       w: 16.0, ret: 6.40, dd: -1.6, st: "HOLD" }
+            ]
+          },
+          droplet: { ram_mb: 27.4, backup: "OK", watchdog: "OK" },
+          devices: [
+            { label: "Desktop PC (RTX 3070 · 240Hz)", group: "windows", poll: "15s (4x/min)", status: "SAMPLE", line1: "CPU: 18% · GPU: 42°C", line2: "VRAM: 2.1 / 8 GB · Disk: 62%", pct: 26 },
+            { label: "Surface Pro Copilot+ (2304x1536)", group: "windows", poll: "15s (4x/min)", status: "SAMPLE", line1: "Battery: 84% · CPU: 11%", line2: "RAM: 44% · Tailscale: OK", pct: 84 },
+            { label: "iPhone 17 Pro", group: "ios", poll: "iOS Shortcut trigger", status: "SAMPLE", line1: "Battery: 91% (last trigger)", line2: "Focus: OFF · /fit ready", pct: 91 },
+            { label: "Ubuntu Droplet (1vCPU/1GB)", group: "server", poll: "15s (4x/min)", status: "SAMPLE", line1: "RAM: 27.4 / 64 MB", line2: "Azure Backup: OK · Honeybadger: OK", pct: 43 }
+          ],
+          watchlist: [
+            { t: "SEC 13F-HR — Renaissance Technologies", cat: "sec", src: "SEC EDGAR via Zyte", url: "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=0001037389&type=13F-HR" },
+            { t: "SEC 8-K — Material Company Events", cat: "sec", src: "SEC EDGAR via Zyte", url: "https://www.sec.gov/edgar/searchedgar/companysearch" },
+            { t: "arXiv Quantitative Finance Feed", cat: "arxiv", src: "arXiv", url: "https://arxiv.org/list/q-fin/recent" }
+          ]
+        };
+      }
+
+      openTab(name) {
+        document.querySelectorAll(".tab-btn").forEach((b) => {
+          const on = b.dataset.tab === name;
+          b.classList.toggle("active", on);
+          b.setAttribute("aria-selected", on ? "true" : "false");
+        });
+        document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("active", s.id === "screen-" + name));
+      }
+
+      baseUrl() { return document.getElementById("baseUrlInput").value.trim().replace(/\/$/, ""); }
+
+      updateViewportBadge() {
+        const w = window.innerWidth, h = window.innerHeight;
+        const label = w >= 2000 ? "SURFACE 3:2" : (w >= 1400 ? "DESKTOP" : (w <= 680 ? "MOBILE" : "COMPACT"));
+        document.getElementById("viewportBadge").textContent = `${label} ${w}x${h}`;
+      }
+
+      renderDeviceCards(devices) {
+        return devices.map((d) => `
+          <div class="stat-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <strong style="color:var(--almond);font-size:12.5px;">${d.label}</strong>
+              <span class="src-tag" style="color:${d.status === "LIVE" ? "var(--green)" : "var(--amber)"};">${d.status}</span>
+            </div>
+            <div class="t-sub" style="margin-top:4px;">${d.line1}</div>
+            <div class="t-sub">${d.line2}</div>
+            <div class="bar"><i style="width:${d.pct}%;"></i></div>
+            <div class="src-tag" style="margin-top:5px;">Check-in: ${d.poll}</div>
+          </div>
+        `).join("");
+      }
+
+      renderMoneyTable(holdings) {
+        const filtered = holdings.filter((h) => this.moneyFilter === "ALL" || h.st === this.moneyFilter);
+        const { key, dir } = this.moneySort;
+        const sorted = [...filtered].sort((a, b) => {
+          if (typeof a[key] === "string") return a[key].localeCompare(b[key]) * dir;
+          return (a[key] - b[key]) * dir;
+        });
+        document.getElementById("moneyBody").innerHTML = sorted.length
+          ? sorted.map((h) => `<tr><td style="color:var(--almond);font-weight:700;">${h.sym}</td><td>${h.role}</td><td>${h.w}%</td><td class="pos">+${h.ret}%</td><td>${h.dd}%</td><td>${h.st}</td></tr>`).join("")
+          : `<tr><td colspan="6" style="color:var(--muted);">No live holdings match this filter.</td></tr>`;
+      }
+
+      renderWatchlist(items) {
+        const q = this.watchQuery.trim().toLowerCase();
+        const filtered = items.filter((w) => {
+          const catOk = this.watchFilter === "all" || w.cat === this.watchFilter;
+          const qOk = !q || w.t.toLowerCase().includes(q) || w.src.toLowerCase().includes(q);
+          return catOk && qOk;
+        });
+        document.getElementById("watchBox").innerHTML = filtered.length
+          ? filtered.map((w) => `<div class="row-card"><div><strong style="color:var(--almond);">${w.t}</strong><div class="t-sub">${w.src}</div></div><a class="ext" href="${w.url}" target="_blank" rel="noopener noreferrer">Open Source ↗</a></div>`).join("")
+          : `<div class="row-card"><span class="t-sub">No watchlist items match the current filter.</span></div>`;
+      }
+
+      render(st) {
+        this.currentState = st;
+        document.getElementById("connLed").className = st.mode === "LIVE" ? "led live" : "led";
+        const rec = st.whoop.recovery_pct, ret = st.money.return_pct, ram = st.droplet.ram_mb;
+
+        document.getElementById("hRec").textContent = rec !== null ? `${rec}%` : "--";
+        document.getElementById("hRec").className = "big " + (rec !== null ? (rec >= 67 ? "pos" : "warn-t") : "");
+        document.getElementById("hHrv").textContent = `HRV: ${st.whoop.hrv_ms ?? "--"} ms · RHR: ${st.whoop.rhr_bpm ?? "--"} bpm`;
+        document.getElementById("hRecBar").style.width = `${rec ?? 0}%`;
+
+        document.getElementById("hRet").textContent = ret !== null ? `${ret >= 0 ? "+" : ""}${ret.toFixed(2)}%` : "--";
+        document.getElementById("hRet").className = "big " + (ret !== null ? (ret >= 0 ? "pos" : "neg") : "");
+        document.getElementById("hCash").textContent = `Cash: ${st.money.cash_pct ?? "--"}% · SPY: ${st.money.spy_pct !== null ? "+" + st.money.spy_pct + "%" : "--"}`;
+        document.getElementById("hRetBar").style.width = `${st.money.cash_pct ?? 0}%`;
+
+        document.getElementById("hRam").textContent = ram !== null ? `${ram.toFixed(1)} MB` : "--";
+        document.getElementById("hBackup").textContent = `Azure Backup: ${st.droplet.backup ?? "--"} · Honeybadger: ${st.droplet.watchdog ?? "--"}`;
+        document.getElementById("hRamBar").style.width = `${ram !== null ? Math.min(100, (ram / 64) * 100) : 0}%`;
+
+        const liveDevs = st.devices.filter((d) => d.status === "LIVE").length;
+        document.getElementById("hDevCount").textContent = `${liveDevs} / ${st.devices.length}`;
+        document.getElementById("hDevBar").style.width = `${(liveDevs / st.devices.length) * 100}%`;
+
+        document.getElementById("homeFleetGrid").innerHTML = this.renderDeviceCards(st.devices);
+        const filteredDevs = st.devices.filter((d) => this.devFilter === "all" || d.group === this.devFilter);
+        document.getElementById("devicesFullGrid").innerHTML = this.renderDeviceCards(filteredDevs);
+
+        const whoopDays = this.whoopFilter === "green"
+          ? st.whoop.days.filter((x) => x.rec >= 75)
+          : st.whoop.days;
+        if (!whoopDays.length) {
+          SvgChartKit.renderEmpty("homeWhoopSvg", "CONNECT DROPLET OVER TAILSCALE TO LOAD LIVE WHOOP DATA");
+        } else {
+          SvgChartKit.renderLine("homeWhoopSvg", "homeWhoopTip", whoopDays.map((x) => ({ val: x.rec, tip: `${x.d} :: WHOOP Recovery ${x.rec}% · Sleep ${x.sleep}h` })), { minV: 40, maxV: 100 });
+        }
+
+        if (!st.money.curve.length) {
+          SvgChartKit.renderEmpty("homeTradeSvg", "CONNECT DROPLET OVER TAILSCALE TO LOAD LIVE PAPER ACCOUNT");
+        } else {
+          const all = st.money.curve.flatMap((x) => [x.p, x.s]);
+          SvgChartKit.renderLine("homeTradeSvg", "homeTradeTip", st.money.curve.map((x) => ({ val: x.p, tip: `${x.l} :: Paper ${x.p} vs SPY ${x.s}` })), { minV: Math.min(...all) - 1, maxV: Math.max(...all) + 1, secondary: st.money.curve.map((x) => x.s) });
+        }
+
+        document.getElementById("moneyStats").innerHTML = `
+          <div class="stat-box"><div class="stat-lbl">Paper Return</div><div class="stat-val ${ret !== null ? "pos" : ""}">${ret !== null ? "+" + ret.toFixed(2) + "%" : "--"}</div></div>
+          <div class="stat-box"><div class="stat-lbl">SPY Benchmark</div><div class="stat-val">${st.money.spy_pct !== null ? "+" + st.money.spy_pct.toFixed(2) + "%" : "--"}</div></div>
+          <div class="stat-box"><div class="stat-lbl">Cash Buffer</div><div class="stat-val">${st.money.cash_pct !== null ? st.money.cash_pct.toFixed(1) + "%" : "--"}</div></div>
+        `;
+        this.renderMoneyTable(st.money.holdings);
+
+        if (!st.whoop.weight.length) SvgChartKit.renderEmpty("weightSvg", "NO WEIGHT SERIES LOADED");
+        else SvgChartKit.renderGapLine("weightSvg", "weightTip", st.whoop.weight, 151.5, 160.5);
+
+        if (!st.whoop.bedtime.length) SvgChartKit.renderEmpty("bedSvg", "NO BEDTIME SERIES LOADED");
+        else SvgChartKit.renderBars("bedSvg", "bedTip", st.whoop.bedtime);
+
+        this.renderWatchlist(st.watchlist);
+      }
+
+      async pollLive() {
+        try {
+          const res = await fetch(`${this.baseUrl()}/console/state`, { cache: "no-store" });
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const data = await res.json();
+          const st = this.emptyState();
+          st.mode = "LIVE";
+          if (data.fit_summary) {
+            st.whoop.recovery_pct = data.fit_summary.recovery_pct ?? null;
+            st.whoop.hrv_ms = data.fit_summary.hrv_ms ?? null;
+            st.whoop.rhr_bpm = data.fit_summary.rhr_bpm ?? null;
+          }
+          this.render(st);
+        } catch (_) {}
+      }
+
+      async toggleFocus() {
+        this.focusOn = !this.focusOn;
+        const btn = document.getElementById("focusToggleBtn");
+        btn.textContent = this.focusOn ? "Turn Focus OFF" : "Turn Focus ON";
+        btn.classList.toggle("on", this.focusOn);
+        try {
+          await fetch(`${this.baseUrl()}/console/focus`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ enabled: this.focusOn, scope: "all", updated_by: this.isIOS ? "iphone-17-pro" : "windows" })
+          });
+          document.getElementById("focusStatusText").textContent = `Focus Mode: ${this.focusOn ? "ON (Synced)" : "OFF (Synced)"}`;
+        } catch (_) {
+          document.getElementById("focusStatusText").textContent = `Focus Mode: ${this.focusOn ? "ON" : "OFF"} (Local preview)`;
+        }
+      }
+
+      bindFilterGroup(selector, attr, onSelect) {
+        const nodes = document.querySelectorAll(selector);
+        nodes.forEach((btn) => btn.addEventListener("click", () => {
+          nodes.forEach((n) => n.classList.toggle("active", n === btn));
+          onSelect(btn.getAttribute(attr));
+          this.render(this.currentState);
+        }));
+      }
+
+      bindSortHeaders() {
+        const labels = { sym: "Symbol", role: "Role", w: "Weight %", ret: "Return %", dd: "Max Dip %", st: "Status" };
+        const btns = document.querySelectorAll(".sort-btn");
+        btns.forEach((btn) => btn.addEventListener("click", () => {
+          const key = btn.dataset.sort;
+          this.moneySort = { key, dir: this.moneySort.key === key ? -this.moneySort.dir : -1 };
+          btns.forEach((b) => {
+            const active = b.dataset.sort === key;
+            b.classList.toggle("active", active);
+            b.textContent = labels[b.dataset.sort] + (active ? (this.moneySort.dir > 0 ? " ▲" : " ▼") : "");
+          });
+          this.renderMoneyTable(this.currentState.money.holdings);
+        }));
+      }
+
+      init() {
+        const tick = () => { document.getElementById("clock").textContent = new Date().toTimeString().slice(0, 8); };
+        tick(); setInterval(tick, 1000);
+        this.updateViewportBadge();
+        window.addEventListener("resize", () => this.updateViewportBadge());
+
+        document.getElementById("focusDeviceDetected").textContent =
+          "This device: " + (this.isIOS ? "iPhone (iOS Shortcut ready)" : this.isWin ? "Windows PC/Laptop (device_agent.py)" : "Web Browser");
+
+        document.querySelectorAll(".tab-btn").forEach((b) => b.addEventListener("click", () => this.openTab(b.dataset.tab)));
+        document.querySelectorAll("[data-jump]").forEach((b) => b.addEventListener("click", () => this.openTab(b.dataset.jump)));
+        document.getElementById("focusToggleBtn").addEventListener("click", () => this.toggleFocus());
+        document.getElementById("iphoneFocusBtn").addEventListener("click", () => {
+          window.location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(this.focusOn ? "YM-Focus-On" : "YM-Focus-Off")}`;
+        });
+        document.getElementById("connectBtn").addEventListener("click", () => {
+          if (this.pollTimer) clearInterval(this.pollTimer);
+          this.pollLive();
+          this.pollTimer = setInterval(() => this.pollLive(), 15000);
+        });
+        document.getElementById("schemaBtn").addEventListener("click", () => {
+          this.showingSample = !this.showingSample;
+          document.getElementById("schemaBtn").textContent = this.showingSample ? "Clear Sample (Honest Empty)" : "Preview Layout (Empty-Safe)";
+          this.render(this.showingSample ? this.sampleState() : this.emptyState());
+        });
+
+        this.bindFilterGroup("[data-whoop-filter]", "data-whoop-filter", (v) => { this.whoopFilter = v; });
+        this.bindFilterGroup("[data-money-filter]", "data-money-filter", (v) => { this.moneyFilter = v; });
+        this.bindFilterGroup("[data-dev-filter]", "data-dev-filter", (v) => { this.devFilter = v; });
+        this.bindFilterGroup("[data-watch-filter]", "data-watch-filter", (v) => { this.watchFilter = v; });
+        this.bindSortHeaders();
+
+        document.getElementById("watchSearch").addEventListener("input", (e) => {
+          this.watchQuery = e.target.value;
+          this.renderWatchlist(this.currentState.watchlist);
+        });
+
+        document.getElementById("snipBox").innerHTML = this.snippets.map((s, i) => `
+          <div class="row-card">
+            <div style="flex:1;min-width:220px;"><strong style="color:var(--almond);font-size:12.5px;">${s.n}</strong><div class="cmd">${s.c}</div></div>
+            <button class="btn copy-btn" data-i="${i}" type="button">Copy</button>
+          </div>
+        `).join("");
+        document.querySelectorAll(".copy-btn").forEach((b) => b.addEventListener("click", async () => {
+          try { await navigator.clipboard.writeText(this.snippets[Number(b.dataset.i)].c); b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1200); } catch (_) { b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1200); }
+        }));
+
+        this.render(this.emptyState());
+      }
+    }
+
+    new ConsoleController().init();
+  </script>
+</body>
+</html>
