@@ -51,6 +51,17 @@ class TestLabOffloadRunner(unittest.TestCase):
             self.assertEqual(payload["market_source"], "prices.csv")
             self.assertEqual(len(payload["account_size_sweep"]), 4)
 
+    def test_csv_loader_orders_mixed_iso_date_formats_chronologically(self) -> None:
+        dates = lor.generate_synthetic_market(num_days=30).dates
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = Path(tmp) / "prices.csv"
+            lines = ["date,ticker,close", f"{dates[0].replace('-', '')},AAA,90"]
+            lines.extend(f"{day},AAA,100" for day in dates[1:])
+            csv_path.write_text("\n".join(lines), encoding="utf-8")
+            result = lor.load_market_csv(csv_path)
+        self.assertEqual(result.dates, dates)
+        self.assertEqual(result.prices["AAA"][0], 90)
+
     def test_csv_loader_skips_short_rows_like_empty_fields(self) -> None:
         market = lor.generate_synthetic_market(num_days=30)
         with tempfile.TemporaryDirectory() as tmp:

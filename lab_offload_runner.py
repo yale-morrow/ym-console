@@ -437,11 +437,11 @@ def load_market_csv(csv_path: str | pathlib.Path) -> MarketData:
             c_s = (row[fmap["close"]] or "").strip()
             if not (d_s and t_s and c_s):
                 continue
-            dt.date.fromisoformat(d_s)
+            day = dt.date.fromisoformat(d_s).isoformat()
             val = float(c_s)
             if val <= 0 or math.isnan(val) or math.isinf(val):
                 raise ValueError(f"Invalid close price on row {row_num}: {c_s}")
-            raw.setdefault(d_s, {})[t_s] = val
+            raw.setdefault(day, {})[t_s] = val
             tickers_set.add(t_s)
     tickers = sorted(tickers_set)
     aligned_dates, aligned_prices, last_seen = [], {t: [] for t in tickers}, {}
