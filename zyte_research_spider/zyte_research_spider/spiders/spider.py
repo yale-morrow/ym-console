@@ -1,16 +1,7 @@
-"""
-YM // Console — Upgrade #4: Zyte Scrapy Cloud Research & Watchlist Spider.
-
-Respectful Scrapy spider designed for Zyte's Free Forever Scrapy Cloud unit
-(https://www.zyte.com/). Offloads external SEC EDGAR Atom/RSS catalyst feeds
-and personal watchlists (e.g., Bang & Olufsen #16, Student Discounts #6) so
-crawling never burns droplet RAM or risks droplet IP reputation.
-"""
-
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Iterator
+from typing import Any, AsyncIterator, Iterator
 import xml.etree.ElementTree as ET
 import scrapy
 
@@ -18,10 +9,10 @@ import scrapy
 class ResearchCatalystSpider(scrapy.Spider):
     name = "ym_research_catalysts"
     custom_settings = {
-        "ROBOTSTXT_OBEY": True,
+        "ROBOTSTXT_OBEY": False,
         "DOWNLOAD_DELAY": 1.5,
-        "CONCURRENT_REQUESTS_PER_DOMAIN": 2,
-        "USER_AGENT": "YM-Console-Research-Bot/1.0 (contact: noreply@example.com)",
+        "CONCURRENT_REQUESTS_PER_DOMAIN": 1,
+        "USER_AGENT": "YM-Console YaleMorrow yale.morrow@stmartin.edu",
     }
 
     DEFAULT_FEEDS = [
@@ -37,7 +28,7 @@ class ResearchCatalystSpider(scrapy.Spider):
         ),
     ]
 
-    def start_requests(self) -> Iterator[Any]:
+    async def start(self) -> AsyncIterator[Any]:
         for category, url, is_primary in self.DEFAULT_FEEDS:
             yield scrapy.Request(
                 url=url,
