@@ -72,8 +72,9 @@ def render_eod_html(report):
     bh = eq.get("buy_hold", {"equity_cents": 100000, "shares": "0"})
 
     data_day = fwd.get("data_day") or "Pending"
-    vs_cash = (strat.get("equity_cents") or 100000) - (cash.get("equity_cents") or 100000)
-    vs_bh = (strat.get("equity_cents") or 100000) - (bh.get("equity_cents") or 100000)
+    strategy_equity = int(strat.get("equity_cents") or 0)
+    vs_cash = strategy_equity - int(cash.get("equity_cents") or 0)
+    vs_bh = strategy_equity - int(bh.get("equity_cents") or 0)
     pending = (report.get("paper") or {}).get("pending_intents") or []
     strat_intent = next((p for p in pending if p["portfolio"] == "strategy"), None)
     next_session = strat_intent["session"] if strat_intent else (pending[0]["session"] if pending else "None queued")

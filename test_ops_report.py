@@ -68,6 +68,15 @@ def _seed_paper(path, now, *, status="success", skips=(), confirm=True):
 
 
 class OpsReportTests(unittest.TestCase):
+    def test_eod_comparisons_preserve_zero_equity(self):
+        report = {"paper": {"forward_iex": {"equity": [
+            {"portfolio": "strategy", "equity_cents": 0},
+            {"portfolio": "cash", "equity_cents": 100000},
+            {"portfolio": "buy_hold", "equity_cents": 0},
+        ]}}}
+        html = eod_report.render_eod_html(report).decode("utf-8")
+        self.assertIn("-$1,000.00 vs Cash · $0.00 vs B&amp;H", html)
+
     def test_eod_chart_handles_gaps_in_benchmark_history(self):
         history = [
             {"strategy": 100000, "cash": 100000, "buy_hold": 100000},
