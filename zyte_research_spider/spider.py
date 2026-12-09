@@ -12,7 +12,7 @@ class ResearchCatalystSpider(scrapy.Spider):
         "ROBOTSTXT_OBEY": False,
         "DOWNLOAD_DELAY": 1.5,
         "CONCURRENT_REQUESTS_PER_DOMAIN": 1,
-        "USER_AGENT": "YM-Console YaleMorrow yale.morrow@stmartin.edu",
+        "USER_AGENT": "YM-Console YaleMorrow yale-morrow@users.noreply.github.com",
     }
 
     DEFAULT_FEEDS = [
