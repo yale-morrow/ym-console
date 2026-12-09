@@ -2,6 +2,7 @@
 
 import argparse
 from html import escape
+from itertools import groupby
 from pathlib import Path
 
 import ops_report
@@ -23,6 +24,8 @@ def _build_sparkline(history):
     if not history:
         return '<div class="empty">No forward sessions recorded yet.</div>'
     vals = [p[k] for p in history for k in ("strategy", "cash", "buy_hold") if isinstance(p.get(k), (int, float))]
+    if not vals:
+        return '<div class="empty">No equity values recorded yet.</div>'
     lo = min(vals) - 200
     hi = max(vals) + 200
     span = max(1, hi - lo)
@@ -35,19 +38,26 @@ def _build_sparkline(history):
     def y_at(val):
         return (h - pad_y) - ((val - lo) * (h - pad_y * 2)) / span
 
-    def pts(key):
-        return " ".join(f"{x_at(i):.1f},{y_at(p[key]):.1f}" for i, p in enumerate(history))
+    def series(key, style):
+        segments = []
+        for available, group in groupby(enumerate(history), lambda entry: isinstance(entry[1].get(key), (int, float))):
+            if available:
+                points = " ".join(f"{x_at(i):.1f},{y_at(p[key]):.1f}" for i, p in group)
+                segments.append(f'<polyline fill="none" {style} points="{points}"/>')
+        return "".join(segments)
 
     last = history[-1]
     color = "#2bc47d" if (last.get("strategy") or 0) >= (last.get("cash") or 0) else "#eb5757"
-    lx, ly = x_at(len(history) - 1), y_at(last["strategy"])
+    marker = ""
+    if isinstance(last.get("strategy"), (int, float)):
+        lx, ly = x_at(len(history) - 1), y_at(last["strategy"])
+        marker = f'<circle cx="{lx:.1f}" cy="{ly:.1f}" r="4" fill="{color}"/>'
     return (
         f'<svg class="chart" viewBox="0 0 {w} {h}" preserveAspectRatio="none">'
-        f'<polyline fill="none" stroke="#3c4252" stroke-width="1.4" stroke-dasharray="4 4" points="{pts("cash")}"/>'
-        f'<polyline fill="none" stroke="#7e8796" stroke-width="1.8" points="{pts("buy_hold")}"/>'
-        f'<polyline fill="none" stroke="{color}" stroke-width="2.8" points="{pts("strategy")}"/>'
-        f'<circle cx="{lx:.1f}" cy="{ly:.1f}" r="4" fill="{color}"/>'
-        f"</svg>"
+        + series("cash", 'stroke="#3c4252" stroke-width="1.4" stroke-dasharray="4 4"')
+        + series("buy_hold", 'stroke="#7e8796" stroke-width="1.8"')
+        + series("strategy", f'stroke="{color}" stroke-width="2.8"')
+        + marker + "</svg>"
     )
 
 

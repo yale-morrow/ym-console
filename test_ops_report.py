@@ -14,6 +14,7 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 
 import ops_report
+import eod_report
 import paper_cohort as cohort
 import trading_paper as paper
 
@@ -67,6 +68,18 @@ def _seed_paper(path, now, *, status="success", skips=(), confirm=True):
 
 
 class OpsReportTests(unittest.TestCase):
+    def test_eod_chart_handles_gaps_in_benchmark_history(self):
+        history = [
+            {"strategy": 100000, "cash": 100000, "buy_hold": 100000},
+            {"strategy": 100100, "cash": 100000, "buy_hold": None},
+            {"strategy": 100200, "cash": 100000, "buy_hold": 100300},
+        ]
+        chart = eod_report._build_sparkline(history)
+        self.assertIn('<svg class="chart"', chart)
+        self.assertEqual(chart.count('stroke="#7e8796"'), 2)
+        self.assertEqual(chart.count("<circle"), 1)
+        self.assertIn("No equity values", eod_report._build_sparkline([{"strategy": None}]))
+
     def test_report_flags_uninitialized_paper_database(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "paper.sqlite"
