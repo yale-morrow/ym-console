@@ -51,6 +51,17 @@ class TestLabOffloadRunner(unittest.TestCase):
             self.assertEqual(payload["market_source"], "prices.csv")
             self.assertEqual(len(payload["account_size_sweep"]), 4)
 
+    def test_csv_loader_skips_short_rows_like_empty_fields(self) -> None:
+        market = lor.generate_synthetic_market(num_days=30)
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = Path(tmp) / "prices.csv"
+            lines = ["date,ticker,close", "2024-01-01,INCOMPLETE"]
+            lines.extend(f"{day},AAA,100" for day in market.dates)
+            csv_path.write_text("\n".join(lines), encoding="utf-8")
+            result = lor.load_market_csv(csv_path)
+        self.assertEqual(result.dates, market.dates)
+        self.assertEqual(result.tickers, ["AAA"])
+
     def test_position_stop_loss_and_separate_expense_tracking(self) -> None:
         # Build a controlled market where an asset trends up then crashes 25%.
         dates = [f"2025-01-{d:02d}" for d in range(1, 32)] + [f"2025-02-{d:02d}" for d in range(1, 29)]

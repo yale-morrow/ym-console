@@ -432,7 +432,9 @@ def load_market_csv(csv_path: str | pathlib.Path) -> MarketData:
             raise ValueError("CSV must contain header columns: date,ticker,close")
         fmap = {f.strip().lower(): f for f in reader.fieldnames}
         for row_num, row in enumerate(reader, start=2):
-            d_s, t_s, c_s = row[fmap["date"]].strip(), row[fmap["ticker"]].strip().upper(), row[fmap["close"]].strip()
+            d_s = (row[fmap["date"]] or "").strip()
+            t_s = (row[fmap["ticker"]] or "").strip().upper()
+            c_s = (row[fmap["close"]] or "").strip()
             if not (d_s and t_s and c_s):
                 continue
             dt.date.fromisoformat(d_s)
