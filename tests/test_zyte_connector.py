@@ -61,6 +61,17 @@ class TestZyteConnector(unittest.TestCase):
         self.assertEqual(res2["source"], "cache")
         self.assertEqual(len(self.mock_http.requests), 1)
 
+    def test_live_fetch_survives_cache_write_failure(self) -> None:
+        self.cache_file.touch()
+        with self.assertLogs("ym_common", level="WARNING"):
+            result = zc.fetch_zyte_catalysts(
+                job_key="12345/1/1", api_key="test_zyte_key",
+                storage_base_url=self.base_url, cache_path=self.cache_file / "cache.json",
+            )
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["source"], "zyte_live")
+        self.assertEqual(len(result["items"]), 1)
+
     def test_offline_fallback_returns_stale_cache(self) -> None:
         zc.fetch_zyte_catalysts(
             job_key="12345/1/1", api_key="test_zyte_key",

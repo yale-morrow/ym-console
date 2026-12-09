@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
+import logging
 from pathlib import Path
 import time
 from typing import Any
@@ -150,10 +151,13 @@ class JsonTtlCache:
             return None
 
     def write(self, items: list[dict[str, Any]]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "saved_epoch": time.time(),
             "saved_utc": utc_now_iso(),
             "items": items,
         }
-        self.path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        except OSError as exc:
+            logging.getLogger(__name__).warning("Could not write JSON cache %s: %s", self.path, exc)

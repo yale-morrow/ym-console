@@ -51,6 +51,16 @@ class PageclipTests(unittest.TestCase):
         self.assertEqual(offline["source"], "offline_fallback")
         self.assertNotIn("fixture", json.dumps(offline))
 
+    def test_live_fetch_survives_cache_write_failure(self):
+        self.path.touch()
+        self.client.get.return_value = HttpResult(True, 200, b'[{"text":"live"}]', "")
+        connector = PageclipConnector(client=self.client, cache_path=self.path / "cache.json")
+        with self.assertLogs("ym_common", level="WARNING"):
+            feed = connector.fetch()
+        self.assertTrue(feed["ok"])
+        self.assertEqual(feed["source"], "pageclip_live")
+        self.assertEqual(feed["items"][0]["note"], "live")
+
     def test_unconfigured_and_ops_flag(self):
         self.assertIs(_cloud_stack_status()["pageclip"], True)
         self.assertNotIn("fixture", json.dumps(_cloud_stack_status()))
