@@ -17,6 +17,7 @@ import fit_deep_lab as fdl
 
 class TestFitDeepLab(unittest.TestCase):
     def test_midnight_wrapping_bedtime_parser(self) -> None:
+        self.assertEqual(fdl.parse_bedtime_hours_from_midnight(12), fdl.parse_bedtime_hours_from_midnight("12:00"))
         self.assertAlmostEqual(fdl.parse_bedtime_hours_from_midnight("23:30"), -0.5)
         self.assertAlmostEqual(fdl.parse_bedtime_hours_from_midnight("00:00"), 0.0)
         self.assertAlmostEqual(fdl.parse_bedtime_hours_from_midnight("00:30"), 0.5)

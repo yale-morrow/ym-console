@@ -89,7 +89,7 @@ class BedtimeParser:
             val = float(sleep_onset)
             if math.isnan(val) or math.isinf(val):
                 return None
-            return val if -12.0 <= val <= 12.0 else (val - 24.0 if 12.0 < val < 24.0 else None)
+            return val if -12.0 <= val < 12.0 else (val - 24.0 if 12.0 <= val < 24.0 else None)
 
         text = str(sleep_onset).strip()
         if not text or text.lower() in {"none", "null", "na", "n/a"}:
