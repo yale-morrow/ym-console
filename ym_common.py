@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from http.client import HTTPResponse, IncompleteRead
 import json
 import logging
 from pathlib import Path
@@ -78,6 +79,7 @@ class HttpClient:
             req.add_unredirected_header("Authorization", authorization)
         safe_url = redact_url_query(url)
         eff_timeout = timeout if timeout is not None else self.default_timeout
+        status = None
 
         try:
             with urllib.request.urlopen(req, timeout=eff_timeout) as resp:
@@ -88,6 +90,8 @@ class HttpClient:
                     body = resp.read(self.max_response_bytes + 1)
                     if len(body) > self.max_response_bytes:
                         return HttpResult(False, status, b"", safe_url, "Response exceeds size limit")
+                    if isinstance(resp, HTTPResponse) and resp.length:
+                        return HttpResult(False, status, b"", safe_url, "Incomplete HTTP response")
                 is_ok = (status in ok_statuses) if ok_statuses else (200 <= status < 300)
                 return HttpResult(
                     ok=is_ok,
@@ -104,6 +108,8 @@ class HttpClient:
                 url=safe_url,
                 error=f"HTTP {exc.code}: {exc.reason}",
             )
+        except IncompleteRead:
+            return HttpResult(False, status, b"", safe_url, "Incomplete HTTP response")
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             return HttpResult(
                 ok=False,
