@@ -359,7 +359,7 @@ class TileStore:
 
     def _connect(self, readonly=False):
         if readonly:
-            uri = f"file:{self.db_path}?mode=ro"
+            uri = self.db_path.resolve().as_uri() + "?mode=ro"
             conn = sqlite3.connect(uri, uri=True, timeout=2.0)
         else:
             conn = sqlite3.connect(self.db_path, timeout=2.0)

@@ -27,6 +27,14 @@ import watchlist_service
 
 
 class ConsoleStoreTests(unittest.TestCase):
+    def test_readonly_connection_preserves_literal_database_path(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "console#archive.sqlite"
+            store = console_store.TileStore(path)
+            store.set_focus({"enabled": True})
+            self.assertTrue(store.get_focus()["enabled"])
+            self.assertFalse(path.with_name("console").exists())
+
     def test_seed_upsert_filter_and_delete(self):
         with TemporaryDirectory() as tmp:
             store = console_store.TileStore(Path(tmp) / "console.sqlite")
