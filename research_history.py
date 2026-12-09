@@ -126,12 +126,13 @@ def migrate(db):
 
 
 def ranked(db, as_of):
+    cutoff = as_of.astimezone(timezone.utc).isoformat()
     items = []
     for delivery, url, publisher, title, published, symbols in db.execute("""
         SELECT delivery,url,publisher,title,published,symbols FROM research_items_v1
         WHERE first_seen <= ? AND (published IS NULL OR published <= ?)
         ORDER BY delivery,item_key
-    """, (as_of.isoformat(), as_of.isoformat())):
+    """, (cutoff, cutoff)):
         symbols = json.loads(symbols)
         score = assessment(delivery, publisher, title, url, symbols, utc_date(published), as_of)
         items.append((score, published or "", delivery, publisher, title, url, symbols))
