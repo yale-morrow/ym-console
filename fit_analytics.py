@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
 import io
 import json
+import math
 from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
@@ -38,7 +39,7 @@ def _parse_optional_int(value, field_name, *, minimum=0, maximum=1_000_000):
         return None
     try:
         parsed = int(round(float(str(value).strip().replace(",", ""))))
-    except (ValueError, TypeError) as exc:
+    except (ValueError, TypeError, OverflowError) as exc:
         raise ValueError(f"Invalid integer for {field_name}") from exc
     if parsed < minimum or parsed > maximum:
         raise ValueError(f"{field_name} must be between {minimum} and {maximum}")
@@ -52,7 +53,7 @@ def _parse_optional_float(value, field_name, *, minimum=0.0, maximum=100_000.0, 
         parsed = float(str(value).strip().replace(",", ""))
     except (ValueError, TypeError) as exc:
         raise ValueError(f"Invalid number for {field_name}") from exc
-    if parsed < minimum or parsed > maximum:
+    if not math.isfinite(parsed) or parsed < minimum or parsed > maximum:
         raise ValueError(f"{field_name} must be between {minimum} and {maximum}")
     return round(parsed, decimals)
 

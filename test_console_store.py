@@ -27,6 +27,14 @@ import watchlist_service
 
 
 class ConsoleStoreTests(unittest.TestCase):
+    def test_fit_entry_rejects_nonfinite_metrics(self):
+        for field in ("duration_min", "weight_lbs"):
+            for value in ("nan", "inf", "-inf"):
+                with self.subTest(field=field, value=value):
+                    payload = {"log_date": "2026-12-08", "activity": "run", field: value}
+                    with self.assertRaisesRegex(ValueError, field):
+                        fit_analytics.FitEntry.from_payload(payload)
+
     def test_readonly_connection_preserves_literal_database_path(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "console#archive.sqlite"
