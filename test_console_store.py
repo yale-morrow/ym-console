@@ -27,6 +27,19 @@ import watchlist_service
 
 
 class ConsoleStoreTests(unittest.TestCase):
+    def test_quote_provider_reports_malformed_quote_as_error(self):
+        payloads = [
+            [],
+            {"chart": {"result": [42]}},
+            {"chart": {"result": [{"meta": {"regularMarketPrice": "Infinity"}}]}},
+        ]
+        for payload in payloads:
+            with self.subTest(payload=payload):
+                opener = mock.Mock(return_value=io.BytesIO(json.dumps(payload).encode()))
+                quote = watchlist_service.YahooQuoteProvider(opener=opener).fetch_quote("SPY")
+                self.assertEqual(quote.market_state, "ERROR")
+                self.assertTrue(quote.error)
+
     def test_watchlist_rejects_nonstring_tickers(self):
         with TemporaryDirectory() as tmp:
             store = console_store.TileStore(Path(tmp) / "console.sqlite")

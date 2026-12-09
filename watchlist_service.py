@@ -59,10 +59,19 @@ class YahooQuoteProvider(QuoteProvider):
         try:
             with self._opener(req, timeout=self.timeout) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
-            results = (payload.get("chart") or {}).get("result") or []
+            if not isinstance(payload, dict):
+                raise ValueError("Invalid quote response")
+            chart = payload.get("chart") or {}
+            if not isinstance(chart, dict):
+                raise ValueError("Invalid quote chart")
+            results = chart.get("result") or []
             if not results:
                 return QuoteSnapshot(sym, 0, 0, 0, "UNKNOWN", now_iso, "yahoo", "No data")
+            if not isinstance(results, list) or not isinstance(results[0], dict):
+                raise ValueError("Invalid quote result")
             meta = results[0].get("meta") or {}
+            if not isinstance(meta, dict):
+                raise ValueError("Invalid quote metadata")
             price = meta.get("regularMarketPrice")
             prev = meta.get("chartPreviousClose") or meta.get("previousClose") or price
             if price is None:
@@ -86,7 +95,7 @@ class YahooQuoteProvider(QuoteProvider):
                 source="yahoo",
                 error="",
             )
-        except (URLError, TimeoutError, OSError, ValueError, KeyError) as exc:
+        except (URLError, TimeoutError, OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
             return QuoteSnapshot(sym, 0, 0, 0, "ERROR", now_iso, "yahoo", str(exc)[:80])
 
 
