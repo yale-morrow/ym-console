@@ -108,7 +108,7 @@ class SqliteHotBackuper:
 
     @staticmethod
     def _copy_and_verify_sqlite(src: Path, dst: Path) -> None:
-        src_conn = sqlite3.connect(f"file:{src}?mode=ro", uri=True, timeout=30.0)
+        src_conn = sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True, timeout=30.0)
         try:
             dst_conn = sqlite3.connect(str(dst), timeout=30.0)
             try:

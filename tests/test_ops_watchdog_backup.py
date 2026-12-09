@@ -56,6 +56,19 @@ class TestOpsWatchdogBackup(unittest.TestCase):
         conn.close()
         self.assertEqual(row[0], "seed-console.sqlite")
 
+    def test_backup_preserves_source_with_uri_characters(self) -> None:
+        src = self.db_dir / "console#archive.sqlite"
+        src.write_bytes((self.db_dir / "console.sqlite").read_bytes())
+        dest = self.backup_dir / "archive.sqlite.gz"
+        owb.create_sqlite_hot_backup(src, dest)
+        restored = self.root / "restored.sqlite"
+        restored.write_bytes(gzip.decompress(dest.read_bytes()))
+        conn = sqlite3.connect(restored)
+        try:
+            self.assertEqual(conn.execute("SELECT label FROM items").fetchone(), ("seed-console.sqlite",))
+        finally:
+            conn.close()
+
     def test_full_orchestrator_uploads_prunes_and_pings_honeybadger(self) -> None:
         stale = self.backup_dir / "console_20200101T000000Z.sqlite.gz"
         stale.write_bytes(b"old")
