@@ -33,6 +33,14 @@ class TestYmCommon(unittest.TestCase):
             self.assertIsNone(expired.read(allow_stale=False))
             self.assertEqual(expired.read(allow_stale=True)[0]["id"], 1)
 
+    def test_json_ttl_cache_rejects_non_object_payloads(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = yc.JsonTtlCache(Path(tmp) / "cache.json")
+            for payload in ("[]", "null", '"text"', "42"):
+                with self.subTest(payload=payload):
+                    cache.path.write_text(payload, encoding="utf-8")
+                    self.assertIsNone(cache.read())
+
     def test_utc_now_iso_contains_timezone(self) -> None:
         iso = yc.utc_now_iso()
         self.assertTrue(iso.endswith("+00:00") or iso.endswith("Z"))

@@ -139,6 +139,8 @@ class JsonTtlCache:
             return None
         try:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
+            if not isinstance(payload, dict):
+                return None
             saved_ts = float(payload.get("saved_epoch", 0))
             if not allow_stale and (time.time() - saved_ts) > self.ttl_sec:
                 return None
