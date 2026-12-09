@@ -1,5 +1,5 @@
 """Online SQLite hot backup with 14-day retention."""
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import shutil
 import sqlite3
@@ -7,8 +7,8 @@ import sqlite3
 DATA_DIR = Path("/var/lib/trading-paper")
 BACKUP_ROOT = DATA_DIR / "backups"
 BACKUP_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
-today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-dest_dir = BACKUP_ROOT / today
+today = datetime.now(timezone.utc).date()
+dest_dir = BACKUP_ROOT / today.isoformat()
 dest_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
 
 for db_file in sorted(DATA_DIR.glob("*.sqlite")):
@@ -17,8 +17,14 @@ for db_file in sorted(DATA_DIR.glob("*.sqlite")):
         src_conn.backup(dst_conn)
     dst.chmod(0o600)
 
-cutoff = (datetime.now(timezone.utc) - timedelta(days=14)).strftime("%Y-%m-%d")
+cutoff = today - timedelta(days=14)
 for old in BACKUP_ROOT.iterdir():
-    if old.is_dir() and old.name < cutoff:
+    if not old.is_dir() or old.is_symlink():
+        continue
+    try:
+        backup_date = date.fromisoformat(old.name)
+    except ValueError:
+        continue
+    if old.name == backup_date.isoformat() and backup_date < cutoff:
         shutil.rmtree(old, ignore_errors=True)
 print("BACKUP_OK", dest_dir)
