@@ -67,6 +67,17 @@ def _seed_paper(path, now, *, status="success", skips=(), confirm=True):
 
 
 class OpsReportTests(unittest.TestCase):
+    def test_report_flags_uninitialized_paper_database(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "paper.sqlite"
+            path.touch()
+            report = ops_report.collect_report(path)
+        self.assertEqual(report["status"], "FAIL")
+        self.assertTrue(any(
+            alert["component"] == "paper" and alert["code"] == "missing_runs_table"
+            for alert in report["alerts"]
+        ))
+
     def test_healthy_report_and_strict_exit_zero(self):
         now = datetime.now(timezone.utc)
         with TemporaryDirectory() as tmp:

@@ -48,6 +48,12 @@ def _inspect_paper(paper_db, alerts, as_of, max_paper_age_hours):
 
     summary["present"] = True
     with _ro_connect(path) as db:
+        runs_table = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'runs'"
+        ).fetchone()
+        if runs_table is None:
+            _add_alert(alerts, "FAIL", "paper", "missing_runs_table", "Paper database has no runs table")
+            return summary
         latest = db.execute(
             "SELECT id, source, recorded, status, data_day, payload FROM runs ORDER BY recorded DESC LIMIT 1"
         ).fetchone()
