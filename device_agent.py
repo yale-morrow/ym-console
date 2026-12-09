@@ -8,6 +8,7 @@ import io
 import json
 import logging
 from logging.handlers import RotatingFileHandler
+import math
 import os
 from pathlib import Path
 import platform
@@ -158,24 +159,23 @@ def parse_nvidia_smi_csv(output):
         if len(parts) < 5:
             continue
 
-        def _f(idx):
+        def metric(idx):
             try:
-                return round(float(parts[idx]), 1)
+                value = float(parts[idx])
             except ValueError:
                 return None
+            return value if math.isfinite(value) else None
 
-        def _i(idx):
-            try:
-                return int(round(float(parts[idx])))
-            except ValueError:
-                return None
+        def rounded_metric(idx, digits=None):
+            value = metric(idx)
+            return round(value, digits) if value is not None else None
 
         return {
             "gpu_name": parts[0][:80],
-            "gpu_util_pct": _f(1),
-            "gpu_temp_c": _f(2),
-            "gpu_vram_used_mb": _i(3),
-            "gpu_vram_total_mb": _i(4),
+            "gpu_util_pct": rounded_metric(1, 1),
+            "gpu_temp_c": rounded_metric(2, 1),
+            "gpu_vram_used_mb": rounded_metric(3),
+            "gpu_vram_total_mb": rounded_metric(4),
         }
     return {
         "gpu_name": "",

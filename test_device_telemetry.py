@@ -205,6 +205,13 @@ class DeviceTelemetryTests(unittest.TestCase):
                 server.server_close()
                 t.join(timeout=2)
 
+    def test_gpu_parser_ignores_nonfinite_metrics(self):
+        gpu = device_agent.parse_nvidia_smi_csv("GPU, nan, -inf, inf, 8192")
+        self.assertIsNone(gpu["gpu_util_pct"])
+        self.assertIsNone(gpu["gpu_temp_c"])
+        self.assertIsNone(gpu["gpu_vram_used_mb"])
+        self.assertEqual(gpu["gpu_vram_total_mb"], 8192)
+
     def test_device_agent_parsers_config_and_fallback_post(self):
         gpu = device_agent.parse_nvidia_smi_csv("NVIDIA GeForce RTX 3070, 32, 54, 3200, 8192\n")
         self.assertEqual(gpu["gpu_name"], "NVIDIA GeForce RTX 3070")
