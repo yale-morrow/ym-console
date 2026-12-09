@@ -463,6 +463,17 @@ def dashboard(path, result_source=None):
     return ("".join(parts) + "</main></html>").encode()
 
 
+def _cloud_stack_status():
+    """Report configuration from environment variable names alone."""
+    names = set(os.environ)
+    return {
+        "azure_blob": "AZURE_BACKUP_SAS_URL" in names,
+        "honeybadger": "HONEYBADGER_CHECKIN_URL" in names,
+        "doppler": "DOPPLER_TOKEN" in names or {"DOPPLER_PROJECT", "DOPPLER_CONFIG"} <= names,
+        "zyte": {"ZYTE_API_KEY", "ZYTE_JOB_KEY"} <= names,
+    }
+
+
 def make_handler(path):
     store = console_store.TileStore(Path(path).with_name("console.sqlite"))
     try:
@@ -478,6 +489,7 @@ def make_handler(path):
     def _full_console_state():
         state = store.get_state()
         state["external"] = connector_hub.collect_live_snapshot()
+        state["cloud_stack"] = _cloud_stack_status()
         state["fit_oracle"] = fit_oracle.FitOracle.status()
         state["auth_enabled"] = auth_guard.AuthGuard.is_enabled()
         return state

@@ -69,6 +69,12 @@ class VignelliTheme:
   @keyframes tickerScroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
   .ticker-sep{color:var(--amber);font-weight:700}
   .ticker b{color:var(--ink)}
+  .ticker-focus{display:none}
+  .focus-mode .ticker{height:auto;min-height:27px;padding:4px 12px;background:var(--bg);white-space:normal}
+  .focus-mode .ticker-track{display:none}
+  .focus-mode .ticker-focus{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px}
+  .ticker-focus .focus-indicator{color:var(--amber);font-weight:700}
+  @media(prefers-reduced-motion:reduce){.ticker-track{animation:none}}
 
   .view{display:none;flex:1;min-height:0;overflow-y:auto}
   .view.active{display:block;animation:pageTurn .14s ease-out}
@@ -77,8 +83,8 @@ class VignelliTheme:
 
   .view-single{padding:16px;display:flex;flex-direction:column;gap:12px;max-width:1680px;margin:0 auto}
 
-  .tile-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);grid-auto-flow:dense;gap:0;background:var(--bg);overflow-y:auto}
-  .tile-grid.filtered{grid-auto-rows:minmax(185px,220px);align-content:start;background:var(--bg)}
+  .tile-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:minmax(232px,1fr);grid-auto-flow:dense;gap:0;background:var(--bg);overflow-y:auto;overflow-x:hidden}
+  .tile-grid.filtered{grid-auto-rows:minmax(232px,auto);align-content:start;background:var(--bg)}
 
   .tile{background:var(--cell);padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;min-width:0;min-height:0;cursor:pointer;transition:background .12s;overflow:hidden;border-right:1px solid var(--rule-hard);border-bottom:1px solid var(--rule-hard)}
   .tile:hover{background:var(--cell-2)}
@@ -99,8 +105,8 @@ class VignelliTheme:
   .tile.span-2x2 .tile-title{font-size:16px}
   .tile-sub{font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-  .tile-metric{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:6px 0}
-  .tile-metric b{font-size:14px}
+  .tile-metric{display:flex;justify-content:space-between;align-items:baseline;gap:6px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:6px 0}
+  .tile-metric b{min-width:0;font-size:14px;overflow-wrap:anywhere;text-align:right}
   .tile.span-2x2 .tile-metric b{font-size:19px}
 
   .tile-hero-extra{display:flex;flex-direction:column;gap:8px;flex:1;justify-content:center;min-height:0}
@@ -114,7 +120,7 @@ class VignelliTheme:
   .tile-mini-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--rule);font-size:10.5px}
   .tile-mini-row:last-child{border-bottom:0}
   .tile-mini-row span{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .tile-mini-row b{font-weight:700;white-space:nowrap;flex-shrink:0}
+  .tile-mini-row b{font-weight:700;white-space:nowrap;max-width:65%;overflow:hidden;text-overflow:ellipsis}
   .wl-wrap{display:flex;flex-direction:column;gap:6px;flex:1;min-height:0}
   .wl-bar{display:flex;gap:4px;align-items:center}
   .wl-input{flex:1;min-width:0;background:var(--bg);border:1px solid var(--rule-hard);color:var(--ink);padding:4px 7px;font:10.5px/1.2 'JetBrains Mono',monospace;text-transform:uppercase}
@@ -128,7 +134,7 @@ class VignelliTheme:
   .wl-del:hover{color:var(--red)}
 
   .tile-desc{font-size:10.5px;color:var(--dim);line-height:1.3;margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .tile-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:9.5px;color:var(--dim)}
+  .tile-foot{display:flex;flex-shrink:0;justify-content:space-between;align-items:center;gap:8px;font-size:9.5px;color:var(--dim)}
   .tile-foot span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .tile-actions{display:flex;gap:6px;flex-shrink:0}
   .tile-mini-btn{appearance:none;border:1px solid var(--rule-hard);background:var(--bg);color:var(--dim);padding:2px 6px;font:9px/1.2 'JetBrains Mono',monospace;text-transform:uppercase;cursor:pointer}
@@ -242,6 +248,15 @@ class VignelliTheme:
   .focus-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
   #focus-toggle[aria-pressed="true"]{border-color:var(--amber);color:var(--amber)}
   #focus-toggle:disabled{opacity:.55;cursor:default}
+  .zyte-list,.cloud-stack{list-style:none;margin:0;padding:0}
+  .zyte-list li{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;padding:8px 0;border-top:1px solid var(--rule);font-size:11px}
+  .zyte-title{flex:1 1 230px;min-width:0;overflow-wrap:anywhere}
+  .zyte-title a{color:var(--ink);text-underline-offset:3px}
+  .zyte-title a:hover{color:var(--amber)}
+  .zyte-list time,.zyte-message{color:var(--dim);font-size:10.5px}
+  .zyte-message{margin:4px 0 8px}
+  .cloud-stack{display:flex;flex-wrap:wrap;gap:6px 16px}
+  .cloud-stack li{display:flex;align-items:center;gap:6px;font-size:11px}
   .fleet-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:8px}
   .fleet-card,.snippet-row{border:1px solid var(--rule-hard);background:var(--cell-2);padding:8px;overflow-wrap:anywhere}
   .fleet-card p{margin:5px 0;color:var(--dim)}
@@ -282,7 +297,7 @@ class VignelliTheme:
     .os-shell{grid-template-columns:minmax(0,1fr);height:auto;overflow:auto}
     .os-rail{border-right:0;border-bottom:1px solid var(--rule-hard)}
     .os-main{height:auto;overflow:visible}
-    .tile-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:190px}
+    .tile-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(205px,auto)}
     .split-even,.form-grid,.oracle-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
     .form-grid.fit-4{grid-template-columns:repeat(2,minmax(0,1fr))}
   }
@@ -590,7 +605,11 @@ class ConsoleHtmlBuilder:
       </div>
     </div>
     <div class="pane">
-      <div class="pane-t"><span class="caps">All Connected Public Data Feeds</span><span class="caps mono">HEALTH</span></div>
+      <div class="pane-t"><span class="caps">Zyte Catalyst Feed</span><span class="caps mono" id="zyte-status"></span></div>
+      <div id="zyte-catalysts"></div>
+    </div>
+    <div class="pane">
+      <div class="pane-t"><span class="caps">Public Data Feeds</span><span class="caps mono">HEALTH</span></div>
       <div class="scroll"><table class="mono" id="t3-feeds"></table></div>
     </div>
     <div class="pane">
@@ -604,7 +623,7 @@ class ConsoleHtmlBuilder:
     def render_ops_view(self):
         oracle_html = self.render_console_oracle_panel("ops", [
             ("IS EVERYTHING OK?", "Are there any warnings, waiting orders, or server resource issues right now?"),
-            ("SERVER CHECK", "How are droplet memory, CPU load, disk space, and timers doing?"),
+            ("SERVER CHECK", "How are Azure VM memory, CPU load, disk space, and timers doing?"),
         ])
         return f"""
 <section id="view-ops" class="view">
@@ -612,6 +631,10 @@ class ConsoleHtmlBuilder:
     {self.header_bar("04 / System Health, Schedules & Connected Apps", "PRIVATE SERVER", ask_scope="ops")}
     {oracle_html}
     {self.kpi_strip("t4-kpis")}
+    <div class="pane">
+      <div class="pane-t"><span class="caps">Cloud Stack</span></div>
+      <ul class="cloud-stack" id="t4-cloud-stack"></ul>
+    </div>
     <div class="split-even">
       {self.table_pane("Active Warnings & Errors", "LIVE CHECK", "t4-alerts", tall=True)}
       <div class="pane">
@@ -1101,6 +1124,7 @@ class ConsoleHtmlBuilder:
         embedded_report = json.dumps(initial_report).replace("</", "<\\/")
         embedded_console = json.dumps(console_state).replace("</", "<\\/")
         embedded_default_page = json.dumps(default_page).replace("</", "<\\/")
+        body_class = ' class="focus-mode"' if (console_state.get("focus") or {}).get("enabled") else ""
         fit_view = self.render_fit_view()
 
         return f"""<!doctype html>
@@ -1115,7 +1139,7 @@ class ConsoleHtmlBuilder:
 <title>YM // Console</title>
 <style>{VignelliTheme.CSS}</style>
 </head>
-<body>
+<body{body_class}>
 <div class="os-shell">
   {self.render_rail()}
   <div class="os-main">
@@ -1170,6 +1194,13 @@ class Formatters {{
   }}
   static esc(value) {{
     return String(value ?? "").replace(/[&<>"]/g, ch => ({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}}[ch]));
+  }}
+  static webUrl(value) {{
+    try {{
+      const url = new URL(value);
+      if (["https:", "http:"].includes(url.protocol) && !url.username && !url.password) return url.href;
+    }} catch {{}}
+    return "";
   }}
   static time(iso) {{
     if (!iso) return "—";
@@ -2305,9 +2336,8 @@ class TileGridController {{
 
     if (tile.tile_id === "ssh-tunnel-net") {{
       return this._renderMiniRows([
-        {{left: "Loopback", right: "127.0.0.1:8817"}},
-        {{left: "Watchdog", right: "Task Scheduler"}},
-        {{left: "Link", right: "CONNECTED", cls: "up"}},
+        {{left: "Transport", right: "HTTPS"}},
+        {{left: "Access", right: "TAILNET ONLY"}},
       ]);
     }}
 
@@ -2338,7 +2368,7 @@ class TileGridController {{
       const live = this._liveOverlay(t);
       const span = (t.config && t.config.span) || DEFAULT_SPANS[t.tile_id] || "1x1";
       const spanCls = isFiltered ? "" : (span === "2x2" ? "span-2x2" : span === "2x1" ? "span-2x1" : "");
-      const navHint = t.target_page ? (t.kind === "external_link" ? "OPEN &rarr;" : "PAGE &rarr;") : "EDIT";
+      const navHint = t.target_page && ({{external_link: "OPEN &rarr;", internal_page: "PAGE &rarr;"}}[t.kind] || "");
       const isTradingHero = !isFiltered && span === "2x2" && t.tile_id === "trading-bot";
       return `
         <article class="tile ${{t.pinned ? "pinned" : ""}} ${{spanCls}}" data-tile-id="${{Formatters.esc(t.tile_id)}}">
@@ -2359,7 +2389,7 @@ class TileGridController {{
             <span>${{Formatters.esc(t.storage_label)}} · ${{Formatters.esc(t.schedule_label)}}</span>
             <div class="tile-actions">
               <button class="tile-mini-btn" type="button" data-edit-tile="${{Formatters.esc(t.tile_id)}}">EDIT</button>
-              <span style="color:var(--amber)">${{navHint}}</span>
+              ${{navHint ? `<span style="color:var(--amber)">${{navHint}}</span>` : ""}}
             </div>
           </div>
         </article>`;
@@ -4238,6 +4268,12 @@ class ConsoleApp {{
     this.focusRequest = 0;
     this.focusToggle = document.getElementById("focus-toggle");
     this.focusStatus = document.getElementById("focus-status");
+    if (typeof initialConsole.focus?.enabled === "boolean") {{
+      this.focusEnabled = initialConsole.focus.enabled;
+      this._applyFocus(this.focusEnabled);
+      this.focusStatus.textContent = this.focusEnabled ? "ON" : "OFF";
+      this.focusToggle.disabled = false;
+    }}
     this.focusToggle.addEventListener("click", () => this.syncFocus(!this.focusEnabled));
     this.fleetFilter = "all";
     document.querySelectorAll("[data-fleet-filter]").forEach(btn => btn.addEventListener("click", () => {{
@@ -4495,9 +4531,13 @@ class ConsoleApp {{
       return `<span><b>${{Formatters.esc(w.symbol)}}</b> ${{hasP ? Formatters.usd(w.price_cents) : "—"}}${{pct}}</span>`;
     }});
     const srvTxt = srv.mem_used_mb != null ? `${{srv.mem_used_mb}}/${{srv.mem_total_mb}}MB · LOAD ${{srv.load_1m ?? "—"}}` : "LIVE";
-    const segments = [
+    const systemSegments = [
       `<span><b>SYS</b> <span class="${{r.status === "OK" ? "up" : "dn"}}">${{Formatters.esc(r.status || "OK")}}</span></span>`,
-      `<span><b>DROPLET</b> ${{Formatters.esc(srvTxt)}}</span>`,
+      `<span><b>AZURE VM</b> ${{Formatters.esc(srvTxt)}}</span>`,
+    ];
+    const refreshed = `<span><b>REFRESHED</b> ${{Formatters.esc(Formatters.time(r.generated_utc))}}</span>`;
+    const segments = [
+      ...systemSegments,
       `<span><b>NYSE</b> <span class="${{mc.market_state === "OPEN" ? "up" : "warn"}}">${{Formatters.esc(mc.market_state || "—")}}</span> ${{Formatters.esc(mc.countdown || "")}}</span>`,
       ...wlSeg,
       `<span><b>BOT</b> ${{Formatters.usd(strat.equity_cents)}} (${{Formatters.esc(nextLabel)}})</span>`,
@@ -4505,11 +4545,12 @@ class ConsoleApp {{
       `<span><b>EDGAR</b> ${{edgar.filings_count || 0}}</span>`,
       `<span><b>GITHUB</b> @${{Formatters.esc(gh.target || "yale-morrow")}} (${{(gh.events || []).length}})</span>`,
       `<span><b>FIT</b> <span class="${{fitCls}}">${{wkMin}}/${{wkGoal}}m</span>${{recTxt}}${{Formatters.esc(wtTxt)}}</span>`,
-      `<span><b>REFRESHED</b> ${{Formatters.esc(Formatters.time(r.generated_utc))}}</span>`,
+      refreshed,
     ];
     const trackHtml = segments.join('<span class="ticker-sep">//</span>');
     document.getElementById("ticker").innerHTML =
-      `<div class="ticker-track">${{trackHtml}}<span class="ticker-sep">//</span>${{trackHtml}}</div>`;
+      `<div class="ticker-track">${{trackHtml}}<span class="ticker-sep">//</span>${{trackHtml}}</div>` +
+      `<div class="ticker-focus"><span class="focus-indicator">● FOCUS ON</span>${{systemSegments.join("")}}${{refreshed}}</div>`;
     document.getElementById("rail-meta").textContent = `${{(this.consoleState.tiles || []).length}} TILES · PORT 8817`;
 
     this.grid.update(this.consoleState, r);
@@ -4599,20 +4640,11 @@ class ConsoleApp {{
 
     this._tables.edgar.setRows((edgar.recent_filings || []).map((f, idx) => ({{...f, _key: `${{f.symbol}}-${{f.form}}-${{idx}}`}})));
     this._tables.news.setRows((res.recent_news || []).map((n, idx) => ({{...n, _key: `${{n.publisher}}-${{idx}}`}})));
-    const zyte = this.consoleState.external?.zyte;
-    const zyteStatus = {{
-      zyte_live: "OK", cache: "CACHED", stale_cache: "STALE CACHE",
-      unconfigured: "UNCONFIGURED", offline_fallback: "UNAVAILABLE",
-    }}[zyte?.source] || (zyte ? (zyte.ok ? "OK" : "UNAVAILABLE") : "WAITING FOR FIRST CHECK");
+    this._hydrateZyte(this.consoleState.external?.zyte);
     const feeds = (res.sources || []).map(s => [
       Formatters.esc(s.source),
       Formatters.age(s.age_hours),
       `<span class="${{s.error ? "dn" : "up"}}">${{s.error ? "ERROR" : "OK"}}</span>`,
-    ]);
-    feeds.push([
-      "Zyte Catalyst Feed",
-      Formatters.esc(Formatters.time(zyte?._fetched_utc)),
-      `<span class="${{zyte?.ok ? "up" : "warn"}}">${{zyteStatus}}</span> · ${{zyte?.items?.length ?? 0}} items`,
     ]);
     TableRenderer.render(
       document.getElementById("t3-feeds"),
@@ -4624,6 +4656,38 @@ class ConsoleApp {{
     this._tables.signals.setRows(sigRows.map((s, idx) => ({{...s, _key: `${{s.symbol}}-${{idx}}`}})));
   }}
 
+  _hydrateZyte(feed) {{
+    const items = Array.isArray(feed?.items) ? feed.items.filter(item => item && typeof item === "object") : [];
+    const status = {{
+      zyte_live: "OK", cache: "CACHED", stale_cache: "STALE CACHE",
+      unconfigured: "UNCONFIGURED", offline_fallback: "UNAVAILABLE",
+    }}[feed?.source] || (feed ? (feed.ok ? "OK" : "UNAVAILABLE") : "WAITING FOR FIRST CHECK");
+    const checked = feed?._fetched_utc ? ` · Checked ${{Formatters.time(feed._fetched_utc)}}` : "";
+    const header = document.getElementById("zyte-status");
+    header.classList.toggle("up", !!feed?.ok);
+    header.classList.toggle("warn", !!feed && !feed.ok);
+    header.textContent = `${{status}} · ${{items.length}} ${{items.length === 1 ? "item" : "items"}}${{checked}}`;
+
+    const panel = document.getElementById("zyte-catalysts");
+    if (!items.length) {{
+      panel.innerHTML = `<p class="zyte-message">${{feed?.ok ? "The latest checked job returned no catalysts." : "No catalysts available."}}</p>`;
+      return;
+    }}
+    const rows = items.map(item => ({{item, date: Date.parse(item.published_utc) || Date.parse(item.fetched_utc)}}))
+      .sort((a, b) => (b.date || 0) - (a.date || 0)).slice(0, 5);
+    const list = rows.map(({{item, date}}) => {{
+      const title = Formatters.esc(item.title || "Untitled catalyst");
+      const url = Formatters.webUrl(item.source_url);
+      const link = url ? `<a href="${{Formatters.esc(url)}}" target="_blank" rel="noopener noreferrer">${{title}}</a>` : title;
+      const category = Formatters.esc(String(item.category || "general").replace(/[_-]+/g, " "));
+      const iso = Number.isFinite(date) ? new Date(date).toISOString() : "";
+      return `<li><span class="zyte-title">${{link}}</span><span class="tile-badge mono">${{category}}</span>` +
+        (iso ? `<time class="mono" datetime="${{iso}}">${{Formatters.esc(Formatters.time(iso))}}</time>` : "") + "</li>";
+    }}).join("");
+    const note = feed.source === "stale_cache" ? `<p class="zyte-message">Refresh unavailable. Showing saved catalysts.</p>` : "";
+    panel.innerHTML = `${{note}}<ul class="zyte-list">${{list}}</ul>`;
+  }}
+
   _hydrateOps(r, alerts) {{
     const latest = (r.paper || {{}}).latest_run || {{}};
     const newsAge = ((r.research || {{}}).market_news || {{}}).age_hours;
@@ -4633,6 +4697,14 @@ class ConsoleApp {{
       `<div class="k"><span class="caps">Last Bot Run</span><b>${{Formatters.age(latest.age_hours)}}</b><small>${{Formatters.esc(latest.status || "—")}}</small></div>` +
       `<div class="k"><span class="caps">Last News Check</span><b class="up">${{Formatters.age(newsAge)}}</b><small>Runs every 2h</small></div>` +
       `<div class="k"><span class="caps">Waiting Orders</span><b class="${{stuck ? "dn" : "up"}}">${{stuck}}</b><small>Pending confirmation</small></div>`;
+    const cloud = this.consoleState.cloud_stack || {{}};
+    document.getElementById("t4-cloud-stack").innerHTML = [
+      ["azure_blob", "Azure Blob Backup"], ["honeybadger", "Honeybadger Watchdog"],
+      ["doppler", "Doppler Vault"], ["zyte", "Zyte Spider"],
+    ].map(([key, label]) => {{
+      const configured = cloud[key] === true;
+      return `<li>${{label}} <span class="tile-badge mono ${{configured ? "live" : "standby"}}">${{configured ? "Configured" : "Standby"}}</span></li>`;
+    }}).join("");
     TableRenderer.render(
       document.getElementById("t4-alerts"),
       ["Level", "Type", "Details"],
@@ -4700,6 +4772,11 @@ class ConsoleApp {{
     }}).join("") || (fleet.length ? "No devices match this filter." : "Waiting for device heartbeats.");
   }}
 
+  _applyFocus(enabled) {{
+    document.body.classList.toggle("focus-mode", enabled);
+    this.focusToggle.setAttribute("aria-pressed", String(enabled));
+  }}
+
   async syncFocus(enabled) {{
     if (this.focusWriting) return;
     const writing = typeof enabled === "boolean";
@@ -4707,6 +4784,7 @@ class ConsoleApp {{
     if (writing) {{
       this.focusWriting = true;
       this.focusToggle.disabled = true;
+      this._applyFocus(enabled);
       this.focusStatus.textContent = "Saving…";
     }}
     try {{
@@ -4722,11 +4800,12 @@ class ConsoleApp {{
       if (!data.ok || typeof data.focus?.enabled !== "boolean") throw new Error("Invalid response");
       if (request !== this.focusRequest) return;
       this.focusEnabled = data.focus.enabled;
-      this.focusToggle.setAttribute("aria-pressed", String(this.focusEnabled));
+      this._applyFocus(this.focusEnabled);
       const label = this.focusEnabled ? "ON" : "OFF";
       if (this.focusStatus.textContent !== label) this.focusStatus.textContent = label;
     }} catch {{
       if (request !== this.focusRequest) return;
+      if (writing) this._applyFocus(this.focusEnabled === true);
       const last = this.focusEnabled === undefined ? "" : ` · last synced ${{this.focusEnabled ? "ON" : "OFF"}}`;
       this.focusStatus.textContent = (writing ? "Update could not be confirmed" : "Sync unavailable") + last;
     }} finally {{

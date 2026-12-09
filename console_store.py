@@ -228,12 +228,12 @@ DEFAULT_TILES = (
     ),
     ConsoleTile(
         tile_id="droplet-server",
-        title="DO Droplet Server",
-        subtitle="Private VPS · Ubuntu 24.04",
+        title="Azure VM Server",
+        subtitle="Canada Central · Arm64 · Ubuntu 24.04",
         category="server",
         kind="internal_page",
         target_page="ops",
-        storage_label="1 vCPU · 961 MiB",
+        storage_label="Azure Arm64",
         schedule_label="Always On",
         status="live",
         metric_label="Web Port",
@@ -249,12 +249,12 @@ DEFAULT_TILES = (
         category="service",
         kind="internal_page",
         target_page="ops",
-        storage_label="Droplet Systemd",
+        storage_label="Azure Systemd",
         schedule_label="Always On",
         status="live",
         metric_label="Co-Hosted",
         metric_value="ACTIVE",
-        detail_text="Separate systemd services sharing the DigitalOcean droplet.",
+        detail_text="Separate systemd services sharing the Azure VM.",
         pinned=False,
         sort_order=80,
     ),
@@ -294,17 +294,17 @@ DEFAULT_TILES = (
     ),
     ConsoleTile(
         tile_id="ssh-tunnel-net",
-        title="Private SSH Tunnel",
-        subtitle="Loopback Bridge 8817",
+        title="Tailscale HTTPS",
+        subtitle="Private Tailnet · Zero Public Ports",
         category="network",
         kind="internal_page",
         target_page="ops",
-        storage_label="OpenSSH",
-        schedule_label="Watchdog",
+        storage_label="Tailscale Serve",
+        schedule_label="Always On",
         status="live",
-        metric_label="Endpoint",
-        metric_value="PORT 8817",
-        detail_text="Encrypted local port forward from Windows desktop to droplet loopback.",
+        metric_label="Access",
+        metric_value="PRIVATE HTTPS",
+        detail_text="Tailscale Serve provides HTTPS access to the console within the tailnet.",
         pinned=False,
         sort_order=100,
     ),
@@ -504,6 +504,7 @@ class TileStore:
             FleetSyncStore(db).init_tables()
             self._migrate_fit_schema(db)
             self._migrate_device_tiles(db)
+            self._migrate_cloud_tiles(db)
             if not db.execute("SELECT value FROM meta WHERE key = 'watchlist_seeded'").fetchone():
                 now_iso = _utc_now_iso()
                 for sym, lbl, order in DEFAULT_WATCHLIST:
@@ -723,6 +724,39 @@ class TileStore:
                         tile.updated_utc,
                     ),
                 )
+
+    @staticmethod
+    def _migrate_cloud_tiles(db):
+        """Replace legacy default copy on existing tiles while preserving custom fields."""
+        if db.execute("SELECT 1 FROM meta WHERE key = 'cloud_tiles_rebranded'").fetchone():
+            return
+        previous = {
+            "droplet-server": {
+                "title": "DO Droplet Server",
+                "subtitle": "Private VPS · Ubuntu 24.04",
+                "storage_label": "1 vCPU · 961 MiB",
+            },
+            "life-agent": {
+                "storage_label": "Droplet Systemd",
+                "detail_text": "Separate systemd services sharing the DigitalOcean droplet.",
+            },
+            "ssh-tunnel-net": {
+                "title": "Private SSH Tunnel",
+                "subtitle": "Loopback Bridge 8817",
+                "storage_label": "OpenSSH",
+                "schedule_label": "Watchdog",
+                "metric_label": "Endpoint",
+                "metric_value": "PORT 8817",
+                "detail_text": "Encrypted local port forward from Windows desktop to droplet loopback.",
+            },
+        }
+        for tile in DEFAULT_TILES:
+            for field, old_value in previous.get(tile.tile_id, {}).items():
+                db.execute(
+                    f"UPDATE tiles SET {field} = ? WHERE tile_id = ? AND {field} = ?",
+                    (getattr(tile, field), tile.tile_id, old_value),
+                )
+        db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('cloud_tiles_rebranded', '1')")
 
     @staticmethod
     def _format_last_seen(age_seconds):

@@ -7,11 +7,13 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import Mock, call, patch
 
 from test_helpers import MockHttpServer, ensure_repo_on_path
 
 ensure_repo_on_path()
 import zyte_connector as zc
+from ym_common import HttpResult
 
 
 class TestZyteConnector(unittest.TestCase):
@@ -49,6 +51,7 @@ class TestZyteConnector(unittest.TestCase):
         self.assertEqual(res1["source"], "zyte_live")
         expected_auth = "Basic " + base64.b64encode(b"test_zyte_key:").decode("ascii")
         self.assertEqual(self.mock_http.requests[0]["headers"].get("authorization"), expected_auth)
+        self.assertEqual(self.mock_http.requests[0]["path"], "/items/12345/1/1?format=json&count=50")
 
         res2 = zc.fetch_zyte_catalysts(
             job_key="12345/1/1", api_key="test_zyte_key",
@@ -71,6 +74,54 @@ class TestZyteConnector(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertEqual(res["source"], "stale_cache")
         self.assertEqual(len(res["items"]), 1)
+
+
+class TestLatestZyteJob(unittest.TestCase):
+    def setUp(self):
+        self.client = Mock(spec=zc.HttpClient)
+        self.base_url = "https://items.example.test"
+        self.list_url = "https://app.zyte.com/api/jobs/list.json?project=888417&state=finished&count=1"
+        self.connector = zc.ZyteConnector(storage_base_url=self.base_url, client=self.client)
+
+    def test_latest_aliases_use_basic_auth_for_lookup_and_items(self):
+        for selector, id_field in (("888417", "id"), ("888417/latest", "id"), ("888417/1/latest", "key")):
+            with self.subTest(selector=selector, id_field=id_field):
+                item_url = f"{self.base_url}/888417/1/2?format=json&count=5"
+                self.client.reset_mock()
+                self.client.get.side_effect = [
+                    HttpResult(True, 200, json.dumps({"jobs": [{id_field: "888417/1/2"}]}).encode(), self.list_url),
+                    HttpResult(True, 200, b'[{"title":"Catalyst"}]', item_url),
+                ]
+                with patch.dict("os.environ", {"ZYTE_JOB_KEY": selector, "ZYTE_API_KEY": "test-key"}, clear=True):
+                    result = self.connector.fetch(max_items=5)
+                self.assertEqual(result["source"], "zyte_live")
+                self.assertEqual(result["items"][0]["title"], "Catalyst")
+                auth = "Basic " + base64.b64encode(b"test-key:").decode("ascii")
+                headers = {"Authorization": auth, "Accept": "application/json"}
+                self.assertEqual(self.client.get.call_args_list, [
+                    call(self.list_url, headers=headers, timeout=12),
+                    call(item_url, headers=headers, timeout=12),
+                ])
+
+    def test_failed_lookup_keeps_stale_items_and_skips_storage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            connector = zc.ZyteConnector(client=self.client, cache_path=Path(tmp) / "zyte.json", ttl_sec=-1)
+            cached = [{"title": "Saved catalyst"}]
+            connector.cache.write(cached)
+            for response in (
+                HttpResult(False, 503, b"", self.list_url),
+                HttpResult(True, 200, b'{"jobs":[]}', self.list_url),
+                HttpResult(True, 200, b'invalid JSON', self.list_url),
+                HttpResult(True, 200, b'{"jobs":[{"id":"123/1/2"}]}', self.list_url),
+            ):
+                with self.subTest(status=response.status, body=response.body):
+                    self.client.reset_mock()
+                    self.client.get.return_value = response
+                    result = connector.fetch("888417/latest", "test-key")
+                    self.assertFalse(result["ok"])
+                    self.assertEqual(result["source"], "stale_cache")
+                    self.assertEqual(result["items"], cached)
+                    self.client.get.assert_called_once()
 
 
 if __name__ == "__main__":

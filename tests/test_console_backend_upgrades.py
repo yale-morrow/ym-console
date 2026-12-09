@@ -1,10 +1,13 @@
 """Offline integration tests for the Zyte cache and the focus and fleet API."""
 
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from http.server import HTTPServer
 import json
 import os
 from pathlib import Path
+import re
+import sqlite3
 from tempfile import TemporaryDirectory
 import threading
 import unittest
@@ -19,7 +22,8 @@ ensure_repo_on_path()
 from auth_guard import AuthGuard
 from console_store import TileStore
 from external_connectors import ConnectorHub
-from trading_paper import make_handler
+from hub_ui import render_hub_html
+from trading_paper import _cloud_stack_status, make_handler
 from ym_common import HttpResult
 
 
@@ -27,6 +31,56 @@ class ConsoleBackendUpgradeTests(unittest.TestCase):
     def setUp(self):
         tmp = self.enterContext(TemporaryDirectory())
         self.store = TileStore(Path(tmp) / "console.sqlite")
+
+    def test_cloud_stack_reports_boolean_presence_from_names_only(self):
+        for names, configured in (
+            ([], set()),
+            (["DOPPLER_PROJECT", "ZYTE_JOB_KEY"], set()),
+            (["DOPPLER_PROJECT", "DOPPLER_CONFIG"], {"doppler"}),
+            (["AZURE_BACKUP_SAS_URL", "HONEYBADGER_CHECKIN_URL", "DOPPLER_TOKEN", "ZYTE_API_KEY", "ZYTE_JOB_KEY"],
+             {"azure_blob", "honeybadger", "doppler", "zyte"}),
+        ):
+            with self.subTest(names=names), patch("trading_paper.os.environ", new=iter(names)):
+                # The mock supports iteration over names and has no value access.
+                self.assertEqual(_cloud_stack_status(), {
+                    key: key in configured for key in ("azure_blob", "honeybadger", "doppler", "zyte")
+                })
+
+    def test_default_tiles_without_navigation_have_only_the_edit_button(self):
+        state = self.store.get_state()
+        tiles = {tile["tile_id"]: tile for tile in state["tiles"]}
+        for tile_id in ("stock-watchlist", "local-rtx3070", "laptop-node"):
+            with self.subTest(tile_id=tile_id):
+                self.assertFalse(tiles[tile_id]["target_page"])
+
+        # The rendered hub ships the tile template to the browser. The footer gets
+        # one edit button and a navigation hint only when there is a destination.
+        html = render_hub_html({}, state).decode()
+        footer = re.search(r'<div class="tile-foot mono">[\s\S]+?</article>', html).group()
+        self.assertEqual(footer.count("data-edit-tile="), 1)
+        self.assertEqual(footer.count("EDIT"), 1)
+        hint = re.search(r"const navHint = ([^\n]+)", html).group(1)
+        self.assertTrue(hint.startswith("t.target_page && "))
+        self.assertNotIn("EDIT", hint)
+
+    def test_rebrand_updates_legacy_defaults_and_preserves_custom_fields(self):
+        self.store.initialize()
+        with closing(sqlite3.connect(self.store.db_path)) as db, db:
+            db.execute("DELETE FROM meta WHERE key = 'cloud_tiles_rebranded'")
+            db.execute("UPDATE tiles SET title = ?, subtitle = ?, pinned = 1 WHERE tile_id = ?",
+                       ("DO Droplet Server", "Custom location", "droplet-server"))
+            db.execute("UPDATE tiles SET title = ?, subtitle = ? WHERE tile_id = ?",
+                       ("Private SSH Tunnel", "Loopback Bridge 8817", "ssh-tunnel-net"))
+        reopened = TileStore(self.store.db_path)
+        reopened.initialize()
+        tiles = {tile["tile_id"]: tile for tile in reopened.get_state()["tiles"]}
+        server = tiles["droplet-server"]
+        self.assertEqual(server["title"], "Azure VM Server")
+        self.assertEqual(server["subtitle"], "Custom location")
+        self.assertTrue(server["pinned"])
+        network = tiles["ssh-tunnel-net"]
+        self.assertEqual(network["title"], "Tailscale HTTPS")
+        self.assertEqual(network["subtitle"], "Private Tailnet · Zero Public Ports")
 
     def test_zyte_without_credentials_never_requests_network(self):
         with patch.dict(os.environ, {"ZYTE_JOB_KEY": "123/1/1"}), \
@@ -139,6 +193,8 @@ class ConsoleBackendUpgradeTests(unittest.TestCase):
         status, state = call("/console/state", headers=bearer)
         self.assertEqual(status, 200)
         self.assertEqual(state["focus"], focus)
+        self.assertEqual(set(state["cloud_stack"]), {"azure_blob", "honeybadger", "doppler", "zyte"})
+        self.assertTrue(all(type(flag) is bool for flag in state["cloud_stack"].values()))
         laptop, mobile = state["fleet"]
         self.assertEqual((laptop["device_id"], laptop["ram_pct"]), ("laptop", 50))
         self.assertEqual((mobile["device_id"], mobile["battery_pct"], mobile["charging"]), ("phone", 73, False))
