@@ -15,6 +15,17 @@ import trading_paper as paper
 
 
 class MarketDataTests(unittest.TestCase):
+    def test_split_requires_positive_old_and_new_rates(self):
+        for old_rate, new_rate in ((0, 2), (-1, -2), (1, 0)):
+            with self.subTest(old_rate=old_rate, new_rate=new_rate):
+                row = {
+                    "id": "s1", "symbol": "SPY", "ex_date": "2026-09-02",
+                    "old_rate": old_rate, "new_rate": new_rate,
+                }
+                pages = [{"corporate_actions": {"forward_splits": [row]}}]
+                with self.assertRaisesRegex(ValueError, "Invalid split rates for SPY: s1"):
+                    market_data.parse_multi_actions(pages, ["SPY"])
+
     def test_sip_requires_15_minute_delay(self):
         with self.assertRaisesRegex(ValueError, "15-minute delay"):
             market_data.load_cohort_inputs(

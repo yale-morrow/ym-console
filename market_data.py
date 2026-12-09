@@ -35,6 +35,7 @@ def parse_multi_actions(pages, symbols):
                 if sym not in allowed:
                     continue
                 effective = date.fromisoformat(item["ex_date"]).isoformat()
+                identity = item["id"]
                 if group == "cash_dividends":
                     payment = date.fromisoformat(item["payable_date"]).isoformat()
                     kind, amount = "dividend", Fraction(item["rate"])
@@ -43,8 +44,11 @@ def parse_multi_actions(pages, symbols):
                 else:
                     payment = None
                     kind = "split"
-                    amount = Fraction(item["new_rate"]) / Fraction(item["old_rate"])
-                identity = item["id"]
+                    old_rate = Fraction(item["old_rate"])
+                    new_rate = Fraction(item["new_rate"])
+                    if old_rate <= 0 or new_rate <= 0:
+                        raise ValueError(f"Invalid split rates for {sym}: {identity}")
+                    amount = new_rate / old_rate
                 event = (identity, kind, effective, str(amount), payment)
                 if amount <= 0 or by_symbol[sym].get(identity, event) != event:
                     raise ValueError(f"Invalid or conflicting corporate action for {sym}: {identity}")
