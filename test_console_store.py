@@ -27,6 +27,14 @@ import watchlist_service
 
 
 class ConsoleStoreTests(unittest.TestCase):
+    def test_watchlist_rejects_nonstring_tickers(self):
+        with TemporaryDirectory() as tmp:
+            store = console_store.TileStore(Path(tmp) / "console.sqlite")
+            for operation in (store.add_watchlist_symbol, store.remove_watchlist_symbol):
+                with self.subTest(operation=operation.__name__):
+                    with self.assertRaisesRegex(ValueError, "Invalid ticker symbol"):
+                        operation(42)
+
     def test_fit_entry_rejects_nonfinite_metrics(self):
         for field in ("duration_min", "weight_lbs"):
             for value in ("nan", "inf", "-inf"):

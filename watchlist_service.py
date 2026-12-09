@@ -13,7 +13,9 @@ SYMBOL_RE = re.compile(r"^[A-Z0-9.\-^=]{1,12}$")
 
 
 def normalize_symbol(raw):
-    sym = (raw or "").strip().upper()
+    if not isinstance(raw, str):
+        raise ValueError("Invalid ticker symbol")
+    sym = raw.strip().upper()
     if not SYMBOL_RE.match(sym):
         raise ValueError("Invalid ticker symbol")
     return sym
