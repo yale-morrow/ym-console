@@ -23,6 +23,18 @@ class TestFocusAndFleetSync(unittest.TestCase):
     def tearDown(self) -> None:
         self.conn.close()
 
+    def test_fleet_reads_preserve_connection_row_factory(self) -> None:
+        def tuple_factory(cursor, row):
+            return tuple(row)
+
+        self.conn.row_factory = tuple_factory
+        store = ffs.FleetSyncStore(self.conn)
+        for read in (store.get_focus, store.get_snapshot):
+            with self.subTest(read=read.__name__):
+                self.conn.row_factory = tuple_factory
+                read()
+                self.assertIs(self.conn.row_factory, tuple_factory)
+
     def test_focus_toggle_and_heartbeat_sync(self) -> None:
         st = ffs.set_focus_state(self.conn, True, scope="all", updated_by="iphone-17-pro")
         self.assertTrue(st["enabled"])

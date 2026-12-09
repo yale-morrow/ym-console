@@ -120,8 +120,9 @@ class FleetSyncStore:
 
     def get_snapshot(self, *, now_epoch: float | None = None) -> list[dict[str, Any]]:
         now = now_epoch if now_epoch is not None else time.time()
-        self.conn.row_factory = sqlite3.Row
-        rows = self.conn.execute("SELECT * FROM device_heartbeats ORDER BY device_id").fetchall()
+        cursor = self.conn.cursor()
+        cursor.row_factory = sqlite3.Row
+        rows = cursor.execute("SELECT * FROM device_heartbeats ORDER BY device_id").fetchall()
         out: list[dict[str, Any]] = []
         for r in rows:
             age_sec = max(0.0, now - float(r["updated_epoch"]))
@@ -157,8 +158,9 @@ class FleetSyncStore:
             return self.get_focus()
 
     def get_focus(self) -> dict[str, Any]:
-        self.conn.row_factory = sqlite3.Row
-        r = self.conn.execute("SELECT enabled, scope, updated_by, updated_utc FROM focus_state WHERE id=1").fetchone()
+        cursor = self.conn.cursor()
+        cursor.row_factory = sqlite3.Row
+        r = cursor.execute("SELECT enabled, scope, updated_by, updated_utc FROM focus_state WHERE id=1").fetchone()
         return {
             "enabled": bool(r["enabled"]),
             "scope": r["scope"],
