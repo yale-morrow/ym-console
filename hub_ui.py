@@ -133,6 +133,7 @@ class VignelliTheme:
   .wl-del{appearance:none;border:0;background:transparent;color:var(--dim);cursor:pointer;font:11px/1 'JetBrains Mono',monospace;padding:0 3px}
   .wl-del:hover{color:var(--red)}
 
+  .quick-inbox{min-height:0;overflow:auto;overflow-wrap:anywhere;font-size:10.5px}
   .tile-desc{font-size:10.5px;color:var(--dim);line-height:1.3;margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .tile-foot{display:flex;flex-shrink:0;justify-content:space-between;align-items:center;gap:8px;font-size:9.5px;color:var(--dim)}
   .tile-foot span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2341,7 +2342,19 @@ class TileGridController {{
       ]);
     }}
 
-    return `<p class="tile-desc">${{Formatters.esc(tile.detail_text || "No description.")}}</p>`;
+    const description = `<p class="tile-desc">${{Formatters.esc(tile.detail_text || "No description.")}}</p>`;
+    if (tile.tile_id === "os-notes") {{
+      const feed = this.external.pageclip || {{}};
+      const labels = {{pageclip_live:"Live", cache:"Cached", stale_cache:"Stale cache",
+                       offline_fallback:"Offline", unconfigured:"Unconfigured"}};
+      const rows = (feed.items || []).slice(0, 5).map(item => ({{
+        left: item.note, right: item.created_utc ? Formatters.time(item.created_utc) : "Undated"
+      }}));
+      return `<section class="quick-inbox">${{description}}<strong>Quick Inbox</strong> &middot; ` +
+        `${{labels[feed.source] || "Pending"}} &middot; ${{Number(feed.count || 0)}}` +
+        this._renderMiniRows(rows) + "</section>";
+    }}
+    return description;
   }}
 
   update(consoleState, report) {{
@@ -4700,7 +4713,7 @@ class ConsoleApp {{
     const cloud = this.consoleState.cloud_stack || {{}};
     document.getElementById("t4-cloud-stack").innerHTML = [
       ["azure_blob", "Azure Blob Backup"], ["honeybadger", "Honeybadger Watchdog"],
-      ["doppler", "Doppler Vault"], ["zyte", "Zyte Spider"],
+      ["doppler", "Doppler Vault"], ["zyte", "Zyte Spider"], ["pageclip", "Pageclip Inbox"],
     ].map(([key, label]) => {{
       const configured = cloud[key] === true;
       return `<li>${{label}} <span class="tile-badge mono ${{configured ? "live" : "standby"}}">${{configured ? "Configured" : "Standby"}}</span></li>`;

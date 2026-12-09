@@ -70,6 +70,11 @@ class HttpClient:
         if headers:
             merged_headers.update(headers)
         req = urllib.request.Request(url, data=data, method=method, headers=merged_headers)
+        # urllib copies normal headers on redirect. Credentials belong to the original request.
+        if req.has_header("Authorization"):
+            authorization = req.get_header("Authorization")
+            req.remove_header("Authorization")
+            req.add_unredirected_header("Authorization", authorization)
         safe_url = redact_url_query(url)
         eff_timeout = timeout if timeout is not None else self.default_timeout
 

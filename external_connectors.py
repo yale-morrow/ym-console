@@ -10,6 +10,7 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
+from pageclip_connector import DEFAULT_TTL_SEC, PageclipConnector
 from zyte_connector import ZyteConnector
 
 
@@ -246,6 +247,7 @@ class ConnectorHub:
             "macro": MacroCalendarProvider(),
             "github": GitHubProvider(),
             "sports": SportsScoreboardProvider(),
+            "pageclip": PageclipConnector(),
             "zyte": ZyteConnector(timeout=4),
         }
 
@@ -254,9 +256,11 @@ class ConnectorHub:
         if not provider:
             raise ValueError(f"Unknown source: {source_id}")
         payload = provider.fetch(**kwargs)
-        if source_id == "zyte" and not payload["ok"]:
+        if source_id in ("zyte", "pageclip") and not payload["ok"]:
             cached = self.store.get_external_cache().get(source_id, {})
-            if cached.get("items"):
+            if source_id == "pageclip" and cached.get("source") in ("pageclip_live", "cache", "stale_cache"):
+                payload.update(source="stale_cache", items=cached["items"], count=cached["count"])
+            elif source_id == "zyte" and cached.get("items"):
                 payload = {**payload, "source": "stale_cache", "items": cached["items"]}
         self.store.save_external_cache(source_id, payload, error=payload.get("error", ""))
         return payload
@@ -293,5 +297,7 @@ class ConnectorHub:
         if self._is_stale(gh, 300, cur):
             target = str(gh.get("target") or github_default)
             self.refresh_source("github", target=target)
+        if "pageclip" in self.providers and self._is_stale(cache.get("pageclip"), DEFAULT_TTL_SEC, cur):
+            self.refresh_source("pageclip")
         if "zyte" in self.providers and self._is_stale(cache.get("zyte"), self.ttl.total_seconds(), cur):
             self.refresh_source("zyte")

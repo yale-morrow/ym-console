@@ -43,7 +43,7 @@ class ConsoleBackendUpgradeTests(unittest.TestCase):
             with self.subTest(names=names), patch("trading_paper.os.environ", new=iter(names)):
                 # The mock supports iteration over names and has no value access.
                 self.assertEqual(_cloud_stack_status(), {
-                    key: key in configured for key in ("azure_blob", "honeybadger", "doppler", "zyte")
+                    key: key in configured for key in ("azure_blob", "honeybadger", "doppler", "zyte", "pageclip")
                 })
 
     def test_default_tiles_without_navigation_have_only_the_edit_button(self):
@@ -193,7 +193,7 @@ class ConsoleBackendUpgradeTests(unittest.TestCase):
         status, state = call("/console/state", headers=bearer)
         self.assertEqual(status, 200)
         self.assertEqual(state["focus"], focus)
-        self.assertEqual(set(state["cloud_stack"]), {"azure_blob", "honeybadger", "doppler", "zyte"})
+        self.assertEqual(set(state["cloud_stack"]), {"azure_blob", "honeybadger", "doppler", "zyte", "pageclip"})
         self.assertTrue(all(type(flag) is bool for flag in state["cloud_stack"].values()))
         laptop, mobile = state["fleet"]
         self.assertEqual((laptop["device_id"], laptop["ram_pct"]), ("laptop", 50))

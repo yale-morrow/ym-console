@@ -36,3 +36,4 @@ Also at every fifth-chat checkpoint (or after major deployments if `git status -
 | 12 | 2026-12-06 (1e4919f7) - Fit Dashboard (#fit-dash) schema, analytics, UI, and droplet deploy | |
 | 13 | 2026-12-08 - Zyte cache and cross-device Focus Mode backend integration | |
 | 14 | 2026-12-08 - Azure/Tailscale dashboard polish, Focus Mode visuals, and latest Zyte jobs | |
+| 15 | 2026-12-08 - Pageclip Inbox connector and Scratchpad integration | Reviewed project decisions and worktree hygiene. |

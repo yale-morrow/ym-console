@@ -470,6 +470,7 @@ def _cloud_stack_status():
         "azure_blob": "AZURE_BACKUP_SAS_URL" in names,
         "honeybadger": "HONEYBADGER_CHECKIN_URL" in names,
         "doppler": "DOPPLER_TOKEN" in names or {"DOPPLER_PROJECT", "DOPPLER_CONFIG"} <= names,
+        "pageclip": "PAGECLIP_API_KEY" in names and bool(os.environ["PAGECLIP_API_KEY"].strip()),
         "zyte": {"ZYTE_API_KEY", "ZYTE_JOB_KEY"} <= names,
     }
 
@@ -739,8 +740,9 @@ def make_handler(path):
                         connector_hub.refresh_source("github", target=payload.get("github_target", "yale-morrow"))
                         connector_hub.refresh_source("sports", league=payload.get("league", "nba"))
                         connector_hub.refresh_source("zyte")
-                    elif src == "zyte":
-                        connector_hub.refresh_source("zyte")
+                        connector_hub.refresh_source("pageclip")
+                    elif src in ("zyte", "pageclip"):
+                        connector_hub.refresh_source(src)
                     else:
                         connector_hub.refresh_source(
                             src,
