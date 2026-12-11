@@ -11,6 +11,45 @@ import paper_cohort as cohort
 
 
 class PaperCohortTests(unittest.TestCase):
+    def test_historical_targets_trade_without_creating_forward_intents(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cohort.sqlite"
+            cohort.initialize(path, cohort="sim", arms=("a",))
+            prices = {"SPY": "100"}
+            args = dict(cohort="sim", arm="a", open_prices=prices, close_prices=prices)
+            nav = cohort.process_session(
+                path, session="2026-12-07", replay_targets={"SPY": "1/5"}, **args,
+            )
+            self.assertEqual(nav, 99_994)
+            self.assertEqual(cohort.process_session(path, session="2026-12-08", **args), nav)
+            self.assertEqual(cohort.process_session(
+                path, session="2026-12-09", replay_targets={}, **args,
+            ), 99_988)
+            with cohort.connect(path) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM intents").fetchone()[0], 0)
+                self.assertEqual(db.execute("SELECT count(*) FROM positions").fetchone()[0], 0)
+
+    def test_historical_targets_cannot_override_forward_execution(self):
+        opens = datetime(2026, 12, 7, 14, 30, tzinfo=timezone.utc)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cohort.sqlite"
+            cohort.initialize(path, cohort="sim", arms=("a",))
+            cohort.initialize(path, cohort="forward", arms=("a",))
+            with cohort.connect(path) as db:
+                cohort.submit_intent(
+                    db, cohort="sim", arm="a", session="2026-12-07", market_open=opens,
+                    targets={"SPY": "1/5"}, now=lambda: opens - timedelta(minutes=1),
+                )
+            for name in ("sim", "forward"):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "replay"):
+                    cohort.process_session(
+                        path, cohort=name, arm="a", session="2026-12-07", open_prices={},
+                        close_prices={}, replay_targets={},
+                    )
+            with cohort.connect(path) as db:
+                self.assertEqual(db.execute("SELECT status FROM intents").fetchall(), [("pending",)])
+                self.assertEqual(db.execute("SELECT count(*) FROM equity_history").fetchone()[0], 0)
+
     def test_cannot_backfill_a_missing_session_from_later_balances(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "cohort.sqlite"

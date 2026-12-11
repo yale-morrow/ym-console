@@ -340,11 +340,23 @@ def _execute_rebalance(db, *, cohort, arm, session, targets, open_prices, bps_pe
 
 def process_session(path, *, cohort, arm, session, open_prices, close_prices,
                     actions_by_symbol=None, bps_per_side=3, per_share_cents=0,
-                    whole_shares=False, min_order_cents=500):
-    """Settle corporate actions, execute an eligible pending intent, and snapshot EOD equity."""
+                    whole_shares=False, min_order_cents=500, replay_targets=None):
+    """Settle, execute and snapshot a session.
+
+    The isolated sim cohort can replay historical targets without creating
+    forward intents. None leaves holdings alone, while {} requests cash.
+    """
+    if replay_targets is not None and cohort != "sim":
+        raise ValueError("Historical replay targets require the sim cohort")
     actions_by_symbol = actions_by_symbol or {}
     with connect(path) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        intent = db.execute(
+            "SELECT status, targets_json FROM intents WHERE cohort=? AND arm=? AND session=?",
+            (cohort, arm, session),
+        ).fetchone()
+        if replay_targets is not None and intent is not None:
+            raise ValueError("Cannot mix replay targets and persisted intents")
         snap_event = f"{cohort}/{arm}/eod/{session}"
         existing_eod = db.execute(
             "SELECT nav_cents FROM equity_history WHERE cohort=? AND arm=? AND session=?",
@@ -370,18 +382,16 @@ def process_session(path, *, cohort, arm, session, open_prices, close_prices,
                 "UPDATE arms SET settled_cents=settled_cents+?, unsettled_cents=0 WHERE cohort=? AND arm=?",
                 (unsettled, cohort, arm),
             )
-        intent = db.execute(
-            "SELECT status, targets_json FROM intents WHERE cohort=? AND arm=? AND session=?",
-            (cohort, arm, session),
-        ).fetchone()
-        if intent and intent[0] == "pending":
-            targets = json.loads(intent[1])
+        pending = intent is not None and intent[0] == "pending"
+        if pending or replay_targets is not None:
+            targets = json.loads(intent[1]) if pending else replay_targets
             _execute_rebalance(
                 db, cohort=cohort, arm=arm, session=session, targets=targets,
                 open_prices=open_prices, bps_per_side=bps_per_side,
                 per_share_cents=per_share_cents, whole_shares=whole_shares,
                 min_order_cents=min_order_cents,
             )
+        if pending:
             db.execute(
                 "UPDATE intents SET status='filled' WHERE cohort=? AND arm=? AND session=?",
                 (cohort, arm, session),
