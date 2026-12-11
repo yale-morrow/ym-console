@@ -165,8 +165,27 @@ def record_event(db, event_id, payload):
     return bool(inserted)
 
 
+def _amount(value):
+    if isinstance(value, bool):
+        raise ValueError("Expected a numeric amount")
+    try:
+        return Fraction(value)
+    except (TypeError, ZeroDivisionError, OverflowError) as exc:
+        raise ValueError("Invalid numeric amount") from exc
+
+
+def _target_weights(targets):
+    if not isinstance(targets, dict):
+        raise ValueError("Expected a mapping of symbols to target weights")
+    weights = {sym: _amount(w) for sym, w in targets.items()}
+    if any(w < 0 for w in weights.values()) or sum(weights.values()) > 1:
+        raise ValueError("Target weights must be long-only and sum to at most one")
+    return weights
+
+
 def submit_intent(db, *, cohort, arm, session, market_open, targets, now):
     """Persist an opening target intent before open_utc, or mark missed_deadline."""
+    _target_weights(targets)
     opens = utc_timestamp(market_open)
     encoded = json.dumps(targets, sort_keys=True)
     with db:
@@ -247,13 +266,21 @@ def _nav_cents(db, *, cohort, arm, opens_or_closes_by_symbol):
     ).fetchall():
         shares = Fraction(shares_str)
         if shares > 0:
-            pos_value += round_half_up(shares * Fraction(opens_or_closes_by_symbol[symbol]) * 100)
+            price = _amount(opens_or_closes_by_symbol[symbol])
+            if price < 0:
+                raise ValueError(f"Negative mark for {symbol}")
+            pos_value += round_half_up(shares * price * 100)
     return settled + unsettled + receivable + pos_value
 
 
 def _execute_rebalance(db, *, cohort, arm, session, targets, open_prices, bps_per_side=3,
                        per_share_cents=0, whole_shares=False, min_order_cents=500):
     """Execute sells then buys at session open within settled cash and owned units."""
+    bps_per_side = _amount(bps_per_side)
+    per_share_cents = _amount(per_share_cents)
+    min_order_cents = _amount(min_order_cents)
+    if not 0 <= bps_per_side < 10_000 or per_share_cents < 0 or min_order_cents < 0:
+        raise ValueError("Invalid trading cost or minimum order")
     nav = _nav_cents(db, cohort=cohort, arm=arm, opens_or_closes_by_symbol=open_prices)
     current = {
         sym: Fraction(sh)
@@ -261,14 +288,18 @@ def _execute_rebalance(db, *, cohort, arm, session, targets, open_prices, bps_pe
             "SELECT symbol, shares FROM positions WHERE cohort=? AND arm=?", (cohort, arm)
         ).fetchall()
     }
-    target_weights = {sym: Fraction(w) for sym, w in targets.items()}
+    target_weights = _target_weights(targets)
+    tradable = current.keys() | {sym for sym, weight in target_weights.items() if weight > 0}
+    prices = {sym: _amount(open_prices[sym]) for sym in tradable}
+    if any(px <= 0 for px in prices.values()):
+        raise ValueError("Execution prices must be positive")
 
     # 2. Process sells/trims first so positions are freed before any new buys.
     for symbol in sorted(set(current) | set(target_weights)):
         held = current.get(symbol, Fraction(0))
         if held <= 0:
             continue
-        open_px = Fraction(open_prices[symbol])
+        open_px = prices[symbol]
         desired_cents = nav * target_weights.get(symbol, Fraction(0))
         desired_shares = floor_shares(desired_cents / (open_px * 100), whole_shares=whole_shares)
         if desired_shares >= held:
@@ -300,7 +331,7 @@ def _execute_rebalance(db, *, cohort, arm, session, targets, open_prices, bps_pe
         if weight <= 0:
             continue
         held = current.get(symbol, Fraction(0))
-        open_px = Fraction(open_prices[symbol])
+        open_px = prices[symbol]
         desired_cents = nav * weight
         desired_shares = floor_shares(desired_cents / (open_px * 100), whole_shares=whole_shares)
         if desired_shares <= held:

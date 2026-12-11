@@ -11,6 +11,42 @@ import paper_cohort as cohort
 
 
 class PaperCohortTests(unittest.TestCase):
+    def test_invalid_execution_inputs_roll_back_session(self):
+        for bad in (
+            {"replay_targets": {"SPY": "-1/5"}},
+            {"replay_targets": {"SPY": "3/4", "IWM": "1/2"}},
+            {"open_prices": {"SPY": "0"}},
+            {"close_prices": {"SPY": "-1"}},
+            {"per_share_cents": -1},
+            {"bps_per_side": -1},
+            {"bps_per_side": 10_000},
+        ):
+            with self.subTest(bad=bad), TemporaryDirectory() as tmp:
+                path = Path(tmp) / "cohort.sqlite"
+                cohort.initialize(path, cohort="sim", arms=("a",))
+                prices = {"SPY": "100", "IWM": "100"}
+                args = dict(open_prices=prices, close_prices=prices, replay_targets={"SPY": "1/5"})
+                with self.assertRaises(ValueError):
+                    cohort.process_session(
+                        path, cohort="sim", arm="a", session="2026-12-07", **(args | bad),
+                    )
+                with cohort.connect(path) as db:
+                    self.assertEqual(db.execute("SELECT settled_cents FROM arms").fetchone()[0], 100_000)
+                    self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0], 0)
+
+    def test_out_of_budget_targets_cannot_be_persisted(self):
+        opens = datetime(2026, 12, 7, 14, 30, tzinfo=timezone.utc)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cohort.sqlite"
+            cohort.initialize(path, cohort="c", arms=("a",))
+            with cohort.connect(path) as db:
+                with self.assertRaises(ValueError):
+                    cohort.submit_intent(
+                        db, cohort="c", arm="a", session="2026-12-07", market_open=opens,
+                        targets={"SPY": "2"}, now=lambda: opens - timedelta(minutes=1),
+                    )
+                self.assertEqual(db.execute("SELECT count(*) FROM intents").fetchone()[0], 0)
+
     def test_historical_targets_trade_without_creating_forward_intents(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "cohort.sqlite"
