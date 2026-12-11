@@ -75,6 +75,32 @@ def _summarize_run(row, alerts, as_of, max_age):
     }
 
 
+def _forward_equity(rows, data_day):
+    """Compare portfolios only when all three belong to the same session."""
+    by_session = {}
+    current = []
+    for row in rows:
+        if (not isinstance(row, list) or len(row) != 7
+                or not isinstance(row[0], str) or not isinstance(row[1], str)
+                or any(type(row[i]) is not int for i in (2, 3, 5, 6))):
+            raise _InvalidPayload("Invalid forward equity record")
+        session, name, value, cash, shares, _, cost = row
+        portfolios = by_session.setdefault(session, {})
+        if name in portfolios or session > data_day:
+            raise _InvalidPayload("Duplicate or future forward equity record")
+        portfolios[name] = value
+        if session == data_day:
+            current.append({"portfolio": name, "equity_cents": value, "settled_cents": cash,
+                            "shares": shares, "costs_cents": cost})
+    required = ("strategy", "cash", "buy_hold")
+    history = [
+        {"session": session, **{name: values[name] for name in required}}
+        for session, values in sorted(by_session.items())
+        if all(name in values for name in required)
+    ]
+    return current, history[-30:], len(by_session) - len(history)
+
+
 def _inspect_paper(paper_db, alerts, as_of, max_paper_age_hours):
     summary = {"present": False}
     path = Path(paper_db)
@@ -120,36 +146,19 @@ def _inspect_paper(paper_db, alerts, as_of, max_paper_age_hours):
             fwd_id, _, fwd_rec, fwd_day, fwd_raw = fwd
             age_h = _age_hours(fwd_rec, as_of)
             fwd_data = _run_payload(fwd_raw)
-            if not fwd_day or any(not isinstance(fwd_data.get(key, []), list) for key in ("skips", "fills", "equity")):
+            if (not isinstance(fwd_day, str) or not fwd_day
+                    or any(not isinstance(fwd_data.get(key, []), list) for key in ("skips", "fills", "equity"))):
                 raise _InvalidPayload("Invalid forward result")
-            for row in fwd_data.get("equity", []):
-                if (not isinstance(row, list) or len(row) != 7
-                        or not isinstance(row[0], str) or not isinstance(row[1], str)
-                        or any(type(row[i]) is not int for i in (2, 3, 5, 6))):
-                    raise _InvalidPayload("Invalid forward equity record")
             skips = fwd_data.get("skips") or []
             if skips:
                 _add_alert(
                     alerts, "DEGRADED", "paper", "skipped_orders",
                     f"{len(skips)} skipped order(s) in {fwd_id}; latest={skips[-1]}",
                 )
-            day_equity = [
-                {"portfolio": name, "equity_cents": val, "settled_cents": cash, "shares": sh, "costs_cents": cost}
-                for sess, name, val, cash, sh, _, cost in fwd_data.get("equity", [])
-                if sess == fwd_day
-            ]
-            eq_hist = []
-            raw_eq = fwd_data.get("equity", [])
-            for i in range(0, len(raw_eq), 3):
-                grp = raw_eq[i:i + 3]
-                if len(grp) == 3:
-                    by_name = {r[1]: r[2] for r in grp}
-                    eq_hist.append({
-                        "session": grp[0][0],
-                        "strategy": by_name.get("strategy"),
-                        "cash": by_name.get("cash"),
-                        "buy_hold": by_name.get("buy_hold"),
-                    })
+            day_equity, eq_hist, incomplete = _forward_equity(fwd_data.get("equity", []), fwd_day)
+            if not day_equity:
+                _add_alert(alerts, "DEGRADED", "paper", "missing_equity",
+                           f"No forward equity recorded for {fwd_day}")
             summary["forward_iex"] = {
                 "id": fwd_id,
                 "recorded": fwd_rec,
@@ -159,7 +168,8 @@ def _inspect_paper(paper_db, alerts, as_of, max_paper_age_hours):
                 "recent_fills": (fwd_data.get("fills") or [])[-10:],
                 "skips": skips,
                 "equity": day_equity,
-                "equity_history": eq_hist[-30:],
+                "equity_history": eq_hist,
+                "incomplete_sessions": incomplete,
             }
         else:
             summary["forward_iex"] = None
@@ -429,6 +439,8 @@ def render_html(report):
     fwd = (report["paper"] or {}).get("forward_iex")
     if fwd:
         parts.append(f"<h2>Forward IEX ({escape(fwd['data_day'])})</h2>")
+        if fwd.get("incomplete_sessions"):
+            parts.append(f"<p>Comparison history excludes {fwd['incomplete_sessions']} incomplete session(s).</p>")
         rows = "".join(
             f"<tr><td>{escape(r['portfolio'])}</td><td>${r['equity_cents']/100:,.2f}</td>"
             f"<td>${r['settled_cents']/100:,.2f}</td><td>{escape(str(r['shares']))}</td>"

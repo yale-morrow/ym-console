@@ -69,6 +69,33 @@ def _seed_paper(path, now, *, status="success", skips=(), confirm=True):
 
 
 class OpsReportTests(unittest.TestCase):
+    def test_equity_history_never_combines_different_sessions(self):
+        now = datetime(2026, 12, 4, 22, tzinfo=timezone.utc)
+        with TemporaryDirectory() as tmp:
+            p, r = Path(tmp) / "paper.sqlite", Path(tmp) / "research.sqlite"
+            _seed_paper(p, now)
+            _seed_research(r, now)
+            rows = [
+                ["2026-12-03", "strategy", 25, 25, "0", 0, 0],
+                ["2026-12-04", "buy_hold", 35, 35, "0", 0, 0],
+                ["2026-12-03", "cash", 50, 50, "0", 0, 0],
+                ["2026-12-04", "cash", 50, 50, "0", 0, 0],
+                ["2026-12-04", "strategy", 0, 0, "0", 0, 0],
+            ]
+            with closing(paper.connect(p)) as db, db:
+                db.execute("UPDATE runs SET payload=?", (json.dumps({"equity": rows}),))
+            report = ops_report.collect_report(p, as_of=now)
+            forward = report["paper"]["forward_iex"]
+            self.assertEqual(forward["equity_history"], [
+                {"session": "2026-12-04", "strategy": 0, "cash": 50, "buy_hold": 35}
+            ])
+            self.assertEqual(forward["incomplete_sessions"], 1)
+            self.assertIn(b"incomplete", ops_report.render_html(report))
+            with closing(paper.connect(p)) as db, db:
+                db.execute("UPDATE runs SET payload=?", (json.dumps({"equity": rows + [rows[-1]]}),))
+            report = ops_report.collect_report(p, as_of=now)
+            self.assertEqual([a["code"] for a in report["alerts"]], ["invalid_payload"])
+
     def test_busy_database_recovers_after_writer_releases_lock(self):
         now = datetime(2026, 12, 11, 20, tzinfo=timezone.utc)
         with TemporaryDirectory() as tmp:
