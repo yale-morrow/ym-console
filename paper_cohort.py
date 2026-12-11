@@ -280,7 +280,8 @@ def _exit_reserve(shares, spread_cents, per_share_cents):
 def _funded_buy(desired, held, available, price_cents, spread_cents, per_share_cents, whole_shares):
     """Cap quantity by both unrounded economics and the actual rounded cash postings."""
     unit_cost = price_cents + 2 * (spread_cents + per_share_cents)
-    quantity = min(desired, floor_shares(available / unit_cost, whole_shares=whole_shares))
+    # A split can leave an odd fraction even when the target itself is whole.
+    quantity = floor_shares(min(desired, available / unit_cost), whole_shares=whole_shares)
     old_reserve = _exit_reserve(held, spread_cents, per_share_cents)
 
     def postings(qty):

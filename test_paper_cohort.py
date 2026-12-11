@@ -11,6 +11,24 @@ import paper_cohort as cohort
 
 
 class PaperCohortTests(unittest.TestCase):
+    def test_whole_share_buys_after_reverse_split(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cohort.sqlite"
+            cohort.initialize(path, cohort="sim", arms=("a",))
+            args = dict(cohort="sim", arm="a", bps_per_side=0, whole_shares=True)
+            cohort.process_session(
+                path, session="2026-12-07", open_prices={"SPY": "100"}, close_prices={"SPY": "100"},
+                replay_targets={"SPY": "1/10"}, **args,
+            )
+            cohort.process_session(
+                path, session="2026-12-08", open_prices={"SPY": "200"}, close_prices={"SPY": "200"},
+                actions_by_symbol={"SPY": [("s", "split", "2026-12-08", "1/2", None)]},
+                replay_targets={"SPY": "2/5"}, **args,
+            )
+            with cohort.connect(path) as db:
+                # The old share became 1/2. Only one additional whole share fits.
+                self.assertEqual(db.execute("SELECT shares FROM positions").fetchall(), [("3/2",)])
+
     def test_unfunded_exit_rolls_back_sells_and_preserves_position(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "cohort.sqlite"
