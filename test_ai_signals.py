@@ -35,7 +35,8 @@ class AiSignalsTests(unittest.TestCase):
                     (json.dumps(["AMD"]),),
                 )
 
-            res1 = ai_signals.extract_pending_signals(rdb, backend="heuristic", limit=20)
+            extracted = datetime(2026, 8, 21, 12, 2, 0, 500000, tzinfo=timezone.utc)
+            res1 = ai_signals.extract_pending_signals(rdb, backend="heuristic", limit=20, as_of=extracted)
             self.assertEqual(res1["backend"], "heuristic")
             self.assertEqual(res1["inserted"], 2)
             self.assertEqual(res1["errors"], [])
@@ -48,8 +49,13 @@ class AiSignalsTests(unittest.TestCase):
             early = ai_signals.eligible_signals(rdb, "NVDA", datetime(2026, 8, 20, 20, 0, tzinfo=timezone.utc))
             self.assertEqual(early, [])
 
-            after = ai_signals.eligible_signals(rdb, "NVDA", datetime(2026, 8, 20, 20, 5, tzinfo=timezone.utc))
+            accepted = datetime(2026, 8, 20, 20, 5, tzinfo=timezone.utc)
+            self.assertEqual(ai_signals.eligible_signals(rdb, "NVDA", accepted), [])
+            for symbol in ("AMD", "NVDA"):
+                self.assertEqual(ai_signals.eligible_signals(rdb, symbol, extracted.replace(microsecond=0)), [])
+            after = ai_signals.eligible_signals(rdb, "NVDA", extracted)
             self.assertEqual(len(after), 1)
+            self.assertEqual(after[0][1], "2026-08-20T20:06:00+00:00")
             self.assertEqual(after[0][2], "bullish")
 
             amd_sig = ai_signals.eligible_signals(rdb, "AMD", datetime(2026, 8, 21, 13, 0, tzinfo=timezone.utc))
@@ -76,7 +82,8 @@ class AiSignalsTests(unittest.TestCase):
                         'IWM impairment and termination notice', 'https://www.sec.gov/bad', 'shab')""",
                     (days[24], t0.isoformat(timespec="seconds"), t0.isoformat(timespec="seconds")),
                 )
-            ai_signals.extract_pending_signals(rdb, backend="heuristic")
+            ai_signals.extract_pending_signals(rdb, backend="heuristic", as_of=t0)
+            self.assertEqual(ai_signals.eligible_signals(rdb, "IWM", t0)[0][2], "bearish")
             res = lab.run_ai_ablation_campaign(
                 ldb, bars_by_symbol=bars, sessions=sessions, actions_by_symbol={},
                 data_sha256="tape123", start_day=days[25], end_day=days[55],

@@ -36,7 +36,7 @@ def _utc_iso(dt):
         parsed = dt
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc).isoformat(timespec="seconds")
+    return parsed.astimezone(timezone.utc).isoformat()
 
 
 def initialize(db_path):
@@ -207,13 +207,15 @@ def extract_pending_signals(db_path, *, backend="auto", model=None, limit=50, sy
         has_sec = db.execute("SELECT 1 FROM sqlite_master WHERE name='sec_filings_v1'").fetchone()
         if has_sec:
             rows = db.execute(
-                "SELECT accession_number, symbol, acceptance_utc, title, items FROM sec_filings_v1 ORDER BY acceptance_utc DESC LIMIT ?",
+                "SELECT accession_number, symbol, acceptance_utc, first_seen_utc, title, items "
+                "FROM sec_filings_v1 ORDER BY acceptance_utc DESC LIMIT ?",
                 (limit * 2,),
             ).fetchall()
-            for acc, sym, acc_utc, title, items in rows:
+            for acc, sym, acc_utc, seen, title, items in rows:
                 if allowed_syms and sym not in allowed_syms:
                     continue
-                candidates.append(("sec_filings_v1", acc, sym, _utc_iso(acc_utc), title, items))
+                avail = max(_utc_iso(acc_utc), _utc_iso(seen))
+                candidates.append(("sec_filings_v1", acc, sym, avail, title, items))
 
         has_news = db.execute("SELECT 1 FROM sqlite_master WHERE name='research_items_v1'").fetchone()
         if has_news:
@@ -239,6 +241,8 @@ def extract_pending_signals(db_path, *, backend="auto", model=None, limit=50, sy
     errors = []
     with closing(sqlite3.connect(db_path)) as db, db:
         for src_table, src_key, sym, avail_utc, title, items in candidates[:limit]:
+            if avail_utc > now_utc:
+                continue
             sig_id = sha256(f"{src_table}:{src_key}:{sym}:{model_id}:{PROMPT_VERSION}".encode()).hexdigest()
             if sig_id in existing:
                 continue
@@ -260,7 +264,8 @@ def extract_pending_signals(db_path, *, backend="auto", model=None, limit=50, sy
                        fact_summary, input_tokens, output_tokens, cost_microcents
                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
-                    sig_id, src_table, src_key, sym, avail_utc, now_utc,
+                    sig_id, src_table, src_key, sym, avail_utc,
+                    _utc_iso(as_of or datetime.now(timezone.utc)),
                     chosen, model_id, PROMPT_VERSION, res["direction"], res["confidence"],
                     res["catalyst"], res["fact_summary"], res["input_tokens"],
                     res["output_tokens"], res["cost_microcents"],
@@ -290,9 +295,10 @@ def eligible_signals(db_path, symbol, as_of_dt, *, window_days=14, min_confidenc
         return db.execute(
             """SELECT symbol, available_utc, direction, confidence, catalyst, fact_summary, backend
                FROM ai_signals_v1
-               WHERE symbol=? AND available_utc <= ? AND available_utc >= ? AND confidence >= ?
+               WHERE symbol=? AND available_utc <= ? AND extracted_utc <= ?
+                 AND available_utc >= ? AND confidence >= ?
                ORDER BY available_utc DESC""",
-            (symbol, cutoff_end, cutoff_start, min_confidence),
+            (symbol, cutoff_end, cutoff_end, cutoff_start, min_confidence),
         ).fetchall()
 
 
