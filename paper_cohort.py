@@ -352,6 +352,11 @@ def process_session(path, *, cohort, arm, session, open_prices, close_prices,
         ).fetchone()
         if existing_eod is not None:
             return existing_eod[0]
+        if db.execute(
+            "SELECT 1 FROM equity_history WHERE cohort=? AND arm=? AND session>? LIMIT 1",
+            (cohort, arm, session),
+        ).fetchone():
+            raise ValueError(f"Cannot post session {session} out of order against later balances")
 
         _apply_corporate_actions(
             db, cohort=cohort, arm=arm, session=session, actions_by_symbol=actions_by_symbol
@@ -421,8 +426,14 @@ def run_cohort(path, *, now, bars_by_symbol, sessions, actions_by_symbol, start,
     bar_maps = {sym: {row[0]: row for row in rows} for sym, rows in bars_by_symbol.items()}
     eligible_days = sorted(
         day for day, (_, closes) in sessions.items()
-        if closes <= cutoff and day >= start and all(day in bar_maps[sym] for sym in symbols)
+        if closes <= cutoff and day >= start
     )
+    # A gap could skip a split, settlement or pending order. Check the entire
+    # batch before any arm advances beyond the missing session.
+    for day in eligible_days:
+        for sym in symbols:
+            if day not in bar_maps.get(sym, {}):
+                raise ValueError(f"Missing completed bar for {sym} on {day}")
     for day in eligible_days:
         open_prices = {sym: bar_maps[sym][day][1] for sym in symbols}
         close_prices = {sym: bar_maps[sym][day][2] for sym in symbols}

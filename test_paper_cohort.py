@@ -11,6 +11,40 @@ import paper_cohort as cohort
 
 
 class PaperCohortTests(unittest.TestCase):
+    def test_cannot_backfill_a_missing_session_from_later_balances(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cohort.sqlite"
+            cohort.initialize(path, cohort="c", arms=("a",))
+            args = dict(cohort="c", arm="a", open_prices={}, close_prices={})
+            cohort.process_session(path, session="2026-12-07", **args)
+            cohort.process_session(path, session="2026-12-09", **args)
+            # Existing history remains replayable even after a subsequent session.
+            self.assertEqual(cohort.process_session(path, session="2026-12-07", **args), 100_000)
+            with self.assertRaisesRegex(ValueError, "out of order"):
+                cohort.process_session(path, session="2026-12-08", **args)
+            with cohort.connect(path) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM equity_history").fetchone()[0], 2)
+
+    def test_missing_completed_bar_stops_cohort_before_posting(self):
+        days = ("2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10")
+        sessions = {
+            day: (datetime.fromisoformat(day + "T14:30:00+00:00"),
+                  datetime.fromisoformat(day + "T21:00:00+00:00"))
+            for day in days
+        }
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cohort.sqlite"
+            with self.assertRaisesRegex(ValueError, "2026-12-08"):
+                cohort.run_cohort(
+                    path, now=lambda: sessions[days[2]][1] + timedelta(minutes=20),
+                    bars_by_symbol={"SPY": [(d, "100", "100") for d in (days[0], days[2])]},
+                    sessions=sessions, actions_by_symbol={}, start=days[0], symbols=("SPY",),
+                )
+            if path.exists():
+                with cohort.connect(path) as db:
+                    self.assertEqual(db.execute("SELECT count(*) FROM equity_history").fetchone()[0], 0)
+                    self.assertEqual(db.execute("SELECT count(*) FROM intents").fetchone()[0], 0)
+
     def test_momentum_63_tiebreak_and_cash_fallback(self):
         days = [f"2026-01-{i:02d}" for i in range(1, 32)] + [f"2026-02-{i:02d}" for i in range(1, 35)]
         # Build 65 sessions (indices 0..64 so lookback=63 has a full window on index 64).
