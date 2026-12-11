@@ -545,7 +545,10 @@ def make_handler(path):
             if length > max_bytes:
                 raise ValueError("Invalid request body size")
             self._body_read = True
-            return self.rfile.read(length)
+            data = self.rfile.read(length)
+            if len(data) != length:
+                raise ValueError("Incomplete request body")
+            return data
 
         def _read_raw_body(self, max_bytes=65536):
             return self._read_raw_bytes(max_bytes=max_bytes).decode("utf-8")

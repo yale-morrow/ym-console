@@ -13,6 +13,20 @@ import trading_paper as paper
 
 
 class RequestBodyTests(TestCase):
+    def test_truncated_json_is_rejected_before_processing(self):
+        client, server = socket.socketpair()
+        with TemporaryDirectory() as folder, client, server:
+            handler = paper.make_handler(Path(folder) / "paper.sqlite")
+            client.settimeout(2)
+            client.sendall(
+                b"POST /auth/login HTTP/1.0\r\nHost: localhost\r\nContent-Length: 5\r\n\r\n{}"
+            )
+            client.shutdown(socket.SHUT_WR)
+            with patch.object(paper.auth_guard.AuthGuard, "verify_token", return_value=False) as verify:
+                handler(server, ("127.0.0.1", 0), None)
+                self.assertIn(b" 400 ", client.recv(256))
+                verify.assert_not_called()
+
     def test_cross_origin_post_rejected_without_leaving_unread_input(self):
         client, server = socket.socketpair()
         remaining = []
