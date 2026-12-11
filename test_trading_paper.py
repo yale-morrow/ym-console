@@ -12,6 +12,23 @@ import trading_paper as paper
 
 
 class ForwardTimingTests(TestCase):
+    def test_conflicting_retry_cannot_confirm_an_interrupted_intent(self):
+        opens = datetime(2026, 11, 30, 14, 30, tzinfo=timezone.utc)
+        order = dict(session="2026-11-30", portfolio="strategy", market_open=opens)
+        before = opens - timedelta(minutes=1)
+        with TemporaryDirectory() as folder, closing(paper.connect(Path(folder) / "paper.sqlite")) as db:
+            # Recovery after the intent committed but before confirmation.
+            with db:
+                db.execute("INSERT INTO forward_intents VALUES (?, ?, ?, ?, 1)", (
+                    order["session"], order["portfolio"], paper.utc_timestamp(before),
+                    paper.utc_timestamp(opens),
+                ))
+            with self.assertRaisesRegex(ValueError, "Conflicting"):
+                paper.persist_intent(db, **order, target_long=False, now=lambda: before)
+            self.assertEqual(db.execute("SELECT count(*) FROM forward_confirmations").fetchone()[0], 0)
+            self.assertFalse(paper.persist_intent(db, **order, target_long=True, now=lambda: before))
+            self.assertTrue(paper.eligible_intent(db, **order, now=lambda: opens))
+
     def test_missed_open_and_reconciliation(self):
         opens = datetime(2026, 11, 30, 14, 30, tzinfo=timezone.utc)
         order = dict(session="2026-11-30", portfolio="strategy", market_open=opens)

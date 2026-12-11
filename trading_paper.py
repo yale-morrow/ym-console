@@ -153,6 +153,8 @@ def persist_intent(db, *, session, portfolio, market_open, target_long, now=None
         created = utc_timestamp(now() if now else datetime.now(timezone.utc))
         if existing is not None and existing[0] != opens:
             raise ValueError("Conflicting market open for persisted intent")
+        if existing is not None and existing[1] != target_long:
+            raise ValueError("Conflicting target for persisted intent")
         if created >= opens:
             return False
         if existing is None:
