@@ -9,13 +9,17 @@ import ops_report
 
 
 def _usd(cents):
-    val = int(cents or 0)
+    if cents is None:
+        return "Unavailable"
+    val = int(cents)
     sign = "-$" if val < 0 else "$"
     return f"{sign}{abs(val) / 100:,.2f}"
 
 
 def _signed_usd(cents):
-    val = int(cents or 0)
+    if cents is None:
+        return "Unavailable"
+    val = int(cents)
     sign = "+$" if val > 0 else "-$" if val < 0 else "$"
     return f"{sign}{abs(val) / 100:,.2f}"
 
@@ -67,34 +71,38 @@ def render_eod_html(report):
     alerts = report.get("alerts") or []
     fwd = (report.get("paper") or {}).get("forward_iex") or {}
     eq = {row["portfolio"]: row for row in fwd.get("equity", [])}
-    strat = eq.get("strategy", {"equity_cents": 100000, "settled_cents": 100000, "shares": "0"})
-    cash = eq.get("cash", {"equity_cents": 100000})
-    bh = eq.get("buy_hold", {"equity_cents": 100000, "shares": "0"})
+    strat = eq.get("strategy", {})
+    cash = eq.get("cash", {})
+    bh = eq.get("buy_hold", {})
 
     data_day = fwd.get("data_day") or "Pending"
-    strategy_equity = int(strat.get("equity_cents") or 0)
-    vs_cash = strategy_equity - int(cash.get("equity_cents") or 0)
-    vs_bh = strategy_equity - int(bh.get("equity_cents") or 0)
+    def difference(control):
+        balance = strat.get("equity_cents")
+        reference = control.get("equity_cents")
+        return None if balance is None or reference is None else int(balance) - int(reference)
+
+    vs_cash = difference(cash)
+    vs_bh = difference(bh)
     pending = (report.get("paper") or {}).get("pending_intents") or []
     strat_intent = next((p for p in pending if p["portfolio"] == "strategy"), None)
     next_session = strat_intent["session"] if strat_intent else (pending[0]["session"] if pending else "None queued")
     next_action = (
         ("Enter / hold LONG SPY" if strat_intent["target_long"] else "Exit to 100% CASH")
-        if strat_intent else "Hold current posture"
+        if strat_intent else "No strategy intent queued"
     )
 
     coh_eq = (report.get("cohort") or {}).get("latest_equity") or []
     cohort_line = (
         f"{len(coh_eq)} cohort arms active (latest session {coh_eq[0]['session']})."
-        if coh_eq else "4-ETF Delayed SIP Cohort (SPY, IWM, EFA, VWO) is armed for 2026-12-07 17:20 ET."
+        if coh_eq else "No cohort equity reported."
     )
 
     lab = report.get("lab") or {}
     trials = lab.get("top_trials") or []
     best_trial = trials[0] if trials else None
     lab_sentence = (
-        f"{lab.get('trials', 0)} trials evaluated under the finite budget; "
-        f"{lab.get('passed', 0)} passed the strict holdout gate."
+        f"{lab.get('trials', 0)} trials registered under the finite budget; "
+        f"{lab.get('passed', 0)} passed the development gate."
         + (
             f" Leading trial ({best_trial['campaign_id']} / {best_trial['trial']}) "
             f"posted {_usd(best_trial['net_pnl_cents'])} net ({_signed_usd(best_trial['excess_vs_bh_cents'])} vs. lead B&H)."
@@ -116,7 +124,7 @@ def render_eod_html(report):
             for a in alerts
         )
         if alerts
-        else '<li class="ok">All databases, timers, intents, and feeds reported nominal with zero alerts.</li>'
+        else '<li class="ok">No alerts included in this snapshot.</li>'
     )
 
     sig_html = (
@@ -141,7 +149,7 @@ def render_eod_html(report):
     )
 
     verdict_cls = "up" if status == "OK" else "dn"
-    pnl_cls = "up" if vs_cash >= 0 else "dn"
+    pnl_cls = "" if vs_cash is None else "up" if vs_cash >= 0 else "dn"
 
     return (f"""<!doctype html>
 <html lang="en">
@@ -216,7 +224,7 @@ def render_eod_html(report):
   <section>
     <h2 class="sans">01 · Portfolio &amp; Next Session</h2>
     <p>Forward SPY ended <strong>{escape(data_day)}</strong> with Strategy at <strong>{_usd(strat.get("equity_cents"))}</strong>
-       ({escape(str(strat.get("shares", 0)))} shares), Cash at <strong>{_usd(cash.get("equity_cents"))}</strong>,
+       ({escape(str(strat.get("shares", "Unavailable")))} shares), Cash at <strong>{_usd(cash.get("equity_cents"))}</strong>,
        and Buy &amp; Hold at <strong>{_usd(bh.get("equity_cents"))}</strong> across {fwd.get("fills_count", 0)} executed fills.</p>
     <p>{escape(cohort_line)}</p>
     {_build_sparkline(fwd.get("equity_history") or [])}
@@ -227,7 +235,7 @@ def render_eod_html(report):
 
   <section>
     <h2 class="sans">02 · AI Catalyst &amp; SEC EDGAR Highlights</h2>
-    <p class="dim sans" style="font-size:13px">Top non-neutral point-in-time catalyst signals (${(ai_sig.get("total_cost_microcents", 0) / 1000000):.4f} model spend):</p>
+    <p class="dim sans" style="font-size:13px">Top non-neutral point-in-time catalyst signals (${(ai_sig.get("total_cost_microcents", 0) / 1000000):.4f} estimated model cost):</p>
     <ul class="sans" style="font-size:13.5px">{sig_html}</ul>
     <p class="dim sans" style="font-size:13px;margin-top:16px">Latest SEC EDGAR primary filings ({edgar.get("tracked_checked", 0)} tracked issuers):</p>
     <ul class="sans" style="font-size:13.5px">{filing_html}</ul>
@@ -253,16 +261,16 @@ def render_eod_markdown(report):
     """Render a compact plain-text/Markdown evening summary for terminal reading."""
     fwd = (report.get("paper") or {}).get("forward_iex") or {}
     eq = {row["portfolio"]: row for row in fwd.get("equity", [])}
-    strat = eq.get("strategy", {"equity_cents": 100000})
-    cash = eq.get("cash", {"equity_cents": 100000})
-    bh = eq.get("buy_hold", {"equity_cents": 100000})
+    strat = eq.get("strategy", {})
+    cash = eq.get("cash", {})
+    bh = eq.get("buy_hold", {})
     ai_sig = report.get("ai_signals") or {}
     lab = report.get("lab") or {}
     lines = [
         f"# YM // Evening Brief ({fwd.get('data_day') or 'Pending'})",
         f"Ops: {report.get('status')} ({len(report.get('alerts') or [])} alerts)",
         f"Equity: Strategy {_usd(strat.get('equity_cents'))} | Cash {_usd(cash.get('equity_cents'))} | B&H {_usd(bh.get('equity_cents'))}",
-        f"Lab: {lab.get('trials', 0)} trials, {lab.get('passed', 0)} promoted",
+        f"Lab: {lab.get('trials', 0)} trials, {lab.get('passed', 0)} passed the development gate",
         f"AI Signals: {ai_sig.get('count', 0)} cached",
     ]
     return "\n".join(lines)
