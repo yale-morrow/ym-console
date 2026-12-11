@@ -49,6 +49,8 @@ class SqliteHotBackuper:
     """Creates integrity-checked SQLite hot backups, gzip-compressed with SHA-256 sidecars."""
 
     def __init__(self, chunk_size: int = CHUNK_SIZE) -> None:
+        if chunk_size <= 0:
+            raise ValueError("Backup chunk size must be positive")
         self.chunk_size = chunk_size
 
     def _stream_file(self, path: Path) -> Iterator[bytes]:
@@ -64,25 +66,30 @@ class SqliteHotBackuper:
         dest = Path(dest_gz_path)
         if not src.is_file():
             raise FileNotFoundError(f"Source SQLite database not found: {src}")
+        sha_sidecar = Path(f"{dest}.sha256")
+        if src.resolve() in (dest.resolve(), sha_sidecar.resolve()):
+            raise ValueError("Backup outputs must be separate from the source")
 
         dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp_sqlite = self._make_temp(dest.parent, ".sqlite")
-        tmp_gz = self._make_temp(dest.parent, ".sqlite.gz")
-
-        try:
+        with tempfile.TemporaryDirectory(prefix=".tmp_backup_", dir=dest.parent) as staging:
+            tmp_sqlite = Path(staging) / "snapshot.sqlite"
+            tmp_gz = Path(staging) / "snapshot.sqlite.gz"
+            tmp_sha = Path(staging) / "digest.sha256"
             self._copy_and_verify_sqlite(src, tmp_sqlite)
             with gzip.open(tmp_gz, "wb", compresslevel=6) as gz_out:
                 for chunk in self._stream_file(tmp_sqlite):
                     gz_out.write(chunk)
+            tmp_gz.chmod(0o600)
 
             digest = hashlib.sha256()
             for chunk in self._stream_file(tmp_gz):
                 digest.update(chunk)
             sha256_hex = digest.hexdigest()
 
+            # Finish both files before replacing a previous snapshot.
+            tmp_sha.write_text(f"{sha256_hex}  {dest.name}\n", encoding="utf-8")
             os.replace(tmp_gz, dest)
-            sha_sidecar = Path(f"{dest}.sha256")
-            sha_sidecar.write_text(f"{sha256_hex}  {dest.name}\n", encoding="utf-8")
+            os.replace(tmp_sha, sha_sidecar)
 
             return {
                 "src": str(src),
@@ -92,24 +99,13 @@ class SqliteHotBackuper:
                 "sha256": sha256_hex,
                 "integrity": "ok",
             }
-        finally:
-            for leftover in (tmp_sqlite, tmp_gz):
-                if leftover.exists():
-                    try:
-                        leftover.unlink()
-                    except OSError:
-                        pass
-
-    @staticmethod
-    def _make_temp(directory: Path, suffix: str) -> Path:
-        fd, path_str = tempfile.mkstemp(prefix=".tmp_backup_", suffix=suffix, dir=str(directory))
-        os.close(fd)
-        return Path(path_str)
 
     @staticmethod
     def _copy_and_verify_sqlite(src: Path, dst: Path) -> None:
         src_conn = sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True, timeout=30.0)
         try:
+            if src_conn.execute("PRAGMA page_count").fetchone()[0] == 0:
+                raise sqlite3.DatabaseError(f"Uninitialized SQLite source: {src.name}")
             dst_conn = sqlite3.connect(str(dst), timeout=30.0)
             try:
                 src_conn.backup(dst_conn, pages=100)

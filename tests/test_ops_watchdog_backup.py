@@ -10,11 +10,47 @@ import sqlite3
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 from test_helpers import MockHttpServer, ensure_repo_on_path
 
 ensure_repo_on_path()
 import ops_watchdog_backup as owb
+
+
+class TestBackupSafety(unittest.TestCase):
+    def test_source_must_be_initialized_and_distinct_from_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "paper.sqlite"
+            src.touch()
+            dest = root / "snapshot.sqlite.gz"
+            with self.assertRaises(sqlite3.DatabaseError):
+                owb.create_sqlite_hot_backup(src, dest)
+            self.assertFalse(dest.exists())
+            db = sqlite3.connect(src)
+            db.execute("CREATE TABLE items (label TEXT)")
+            db.close()
+            original = src.read_bytes()
+            with self.assertRaises(ValueError):
+                owb.create_sqlite_hot_backup(src, src)
+            self.assertEqual(src.read_bytes(), original)
+            with self.assertRaises(ValueError):
+                owb.SqliteHotBackuper(chunk_size=0)
+
+    def test_staging_failure_preserves_existing_backup_and_cleans_up(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src, dest = root / "paper.sqlite", root / "archive.sqlite.gz"
+            db = sqlite3.connect(src)
+            db.execute("CREATE TABLE items (label TEXT)")
+            db.close()
+            dest.write_bytes(b"previous")
+            with patch("pathlib.Path.write_text", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    owb.create_sqlite_hot_backup(src, dest)
+            self.assertEqual(dest.read_bytes(), b"previous")
+            self.assertEqual(sorted(root.iterdir()), [dest, src])
 
 
 class TestOpsWatchdogBackup(unittest.TestCase):
