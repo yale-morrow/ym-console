@@ -19,6 +19,37 @@ import ops_watchdog_backup as owb
 
 
 class TestBackupSafety(unittest.TestCase):
+    def test_skip_retention_and_checkin_without_verified_replacements(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old = root / "paper_20200101T000000Z.sqlite.gz"
+            old.write_bytes(b"prior snapshot")
+            os.utime(old, (0, 0))
+            for names, days, dry_run in [((), 14, False), (("paper.sqlite",), 14, True),
+                                         (("paper.sqlite",), 14, False), ((), 0, False)]:
+                with self.subTest(names=names, days=days, dry_run=dry_run):
+                    result = owb.run_backup_and_watchdog(
+                        db_dir=root, backup_dir=root, db_names=names, retention_days=days,
+                        azure_sas_url="", honeybadger_url="", dry_run=dry_run,
+                    )
+                    self.assertFalse(result["ok"])
+                    self.assertEqual(result["pruned_count"], 0)
+                    self.assertTrue(old.exists())
+
+    def test_retention_protects_manual_archives_and_invalid_retention(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ["manual.sqlite.gz", "paper_20200231T000000Z.sqlite.gz",
+                         "paper_20200101T000000Z.sqlite.gz", "paper_20200101T000000Z.sqlite.gz.sha256"]:
+                path = root / name
+                path.write_bytes(b"old")
+                os.utime(path, (0, 0))
+            with self.assertRaises(ValueError):
+                owb.prune_old_backups(root, retention_days=0)
+            self.assertEqual(len(owb.prune_old_backups(root)), 2)
+            self.assertEqual(sorted(p.name for p in root.iterdir()),
+                             ["manual.sqlite.gz", "paper_20200231T000000Z.sqlite.gz"])
+
     def test_source_must_be_initialized_and_distinct_from_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -108,8 +139,11 @@ class TestOpsWatchdogBackup(unittest.TestCase):
     def test_full_orchestrator_uploads_prunes_and_pings_honeybadger(self) -> None:
         stale = self.backup_dir / "console_20200101T000000Z.sqlite.gz"
         stale.write_bytes(b"old")
+        unmanaged = self.backup_dir / "other_20200101T000000Z.sqlite.gz"
+        unmanaged.write_bytes(b"other")
         old_ts = time.time() - (20 * 86400)
         os.utime(stale, (old_ts, old_ts))
+        os.utime(unmanaged, (old_ts, old_ts))
 
         sas_url = f"{self.base_url}/ym-backups?sv=2024&sig=fakeDummyToken1234567890"  # secret-guard: ignore
         result = owb.run_backup_and_watchdog(
@@ -119,6 +153,7 @@ class TestOpsWatchdogBackup(unittest.TestCase):
         self.assertTrue(result["ok"], msg=f"Errors: {result['errors']}")
         self.assertEqual(result["pruned_count"], 1)
         self.assertFalse(stale.exists())
+        self.assertTrue(unmanaged.exists())
         put_reqs = [r for r in self.mock_http.requests if r["method"] == "PUT"]
         self.assertEqual(len(put_reqs), 2)
         self.assertEqual(put_reqs[0]["headers"].get("x-ms-blob-type"), "BlockBlob")
@@ -126,12 +161,16 @@ class TestOpsWatchdogBackup(unittest.TestCase):
 
     def test_failed_upload_skips_honeybadger_ping(self) -> None:
         self.fail_put = True
+        previous = self.backup_dir / "paper_20200101T000000Z.sqlite.gz"
+        previous.write_bytes(b"old")
+        os.utime(previous, (0, 0))
         sas_url = f"{self.base_url}/ym-backups?sv=2024&sig=fakeDummyToken1234567890"  # secret-guard: ignore
         result = owb.run_backup_and_watchdog(
             db_dir=self.db_dir, backup_dir=self.backup_dir,
             azure_sas_url=sas_url, honeybadger_url=f"{self.base_url}/hb/checkin/abc123", dry_run=False,
         )
         self.assertFalse(result["ok"])
+        self.assertTrue(previous.exists())
         self.assertTrue(result["watchdog"]["skipped"])
         self.assertEqual(len([r for r in self.mock_http.requests if r["method"] == "GET"]), 0)
 

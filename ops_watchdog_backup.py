@@ -125,16 +125,30 @@ class SqliteHotBackuper:
         *,
         now: datetime | None = None,
         dry_run: bool = False,
+        db_names: Sequence[str] | None = None,
     ) -> list[str]:
+        if retention_days < 1:
+            raise ValueError("Retention must be at least one day")
         target_dir = Path(backup_dir)
         if not target_dir.is_dir():
             return []
+        managed = None if db_names is None else {name.removesuffix(".sqlite") for name in db_names}
         cutoff_ts = ((now or datetime.now(timezone.utc)) - timedelta(days=retention_days)).timestamp()
         pruned: list[str] = []
         for entry in sorted(target_dir.iterdir()):
-            if not entry.is_file():
+            if entry.is_symlink() or not entry.is_file():
                 continue
-            if not (entry.name.endswith(".sqlite.gz") or entry.name.endswith(".sqlite.gz.sha256")):
+            archive = entry.name.removesuffix(".sha256")
+            if not archive.endswith(".sqlite.gz"):
+                continue
+            stem, _, stamp = archive.removesuffix(".sqlite.gz").rpartition("_")
+            if not stem or (managed is not None and stem not in managed):
+                continue
+            try:
+                parsed = datetime.strptime(stamp, "%Y%m%dT%H%M%SZ")
+            except ValueError:
+                continue
+            if parsed.strftime("%Y%m%dT%H%M%SZ") != stamp:
                 continue
             if entry.stat().st_mtime < cutoff_ts:
                 if not dry_run:
@@ -221,8 +235,11 @@ class BackupWatchdogRunner:
         dest_path = backup_dir / dest_name
         if dry_run:
             b_info = {"src": str(src), "dest": str(dest_path), "dry_run": True, "exists": src.is_file()}
+            if not b_info["exists"]:
+                return b_info, None, f"Source SQLite database not found: {name}"
             u_info = self.uploader.upload(dest_path, sas_url, dest_name, timeout=timeout, dry_run=True) if sas_url else None
-            return b_info, u_info, None
+            err = f"Invalid upload configuration: {u_info['error']}" if u_info and not u_info["ok"] else None
+            return b_info, u_info, err
         try:
             b_info = self.backuper.backup(src, dest_path)
             if not sas_url:
@@ -261,12 +278,23 @@ class BackupWatchdogRunner:
         hb = honeybadger_url if honeybadger_url is not None else (os.environ.get("HONEYBADGER_CHECKIN_URL", "").strip() or None)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         backups, uploads, errors = [], [], []
-        for name in db_names:
-            b, u, err = self._process_single_db(name, r_db, r_bak, stamp, sas, dry_run=dry_run, timeout=timeout)
-            if b: backups.append(b)
-            if u: uploads.append(u)
-            if err: errors.append(err)
-        pruned = self.backuper.prune(r_bak, retention_days=retention_days, dry_run=dry_run)
+        names = tuple(db_names)
+        if not names:
+            errors.append("No source databases configured")
+        if retention_days < 1:
+            errors.append("Retention must be at least one day")
+        if not errors:
+            for name in names:
+                b, u, err = self._process_single_db(name, r_db, r_bak, stamp, sas, dry_run=dry_run, timeout=timeout)
+                if b: backups.append(b)
+                if u: uploads.append(u)
+                if err: errors.append(err)
+        pruned = []
+        if not errors:
+            try:
+                pruned = self.backuper.prune(r_bak, retention_days=retention_days, dry_run=dry_run, db_names=names)
+            except OSError as exc:
+                errors.append(f"Backup retention failed: {exc}")
         wd = self._run_watchdog(hb, errors, dry_run=dry_run, timeout=timeout)
         return {"ok": len(errors) == 0, "timestamp_utc": stamp, "dry_run": dry_run, "backups": backups, "uploads": uploads, "pruned_count": len(pruned), "pruned_files": pruned, "watchdog": wd, "errors": errors}
 
