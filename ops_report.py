@@ -42,9 +42,22 @@ def _add_alert(alerts, level, component, code, message):
     })
 
 
+class _InvalidPayload(ValueError):
+    """A stored record cannot safely be shown in the report."""
+
+
+def _run_payload(raw):
+    if not isinstance(raw, str):
+        raise _InvalidPayload("Expected JSON text")
+    payload = json.loads(raw)
+    if not isinstance(payload, dict):
+        raise _InvalidPayload("Expected a run object")
+    return payload
+
+
 def _summarize_run(row, alerts, as_of, max_age):
     run_id, source, recorded, status, data_day, payload_raw = row
-    payload = json.loads(payload_raw)
+    payload = _run_payload(payload_raw)
     age_h = _age_hours(recorded, as_of)
     if status != "success":
         _add_alert(alerts, "FAIL", "paper", "blocked_run",
@@ -106,7 +119,14 @@ def _inspect_paper(paper_db, alerts, as_of, max_paper_age_hours):
         if fwd:
             fwd_id, _, fwd_rec, fwd_day, fwd_raw = fwd
             age_h = _age_hours(fwd_rec, as_of)
-            fwd_data = json.loads(fwd_raw)
+            fwd_data = _run_payload(fwd_raw)
+            if not fwd_day or any(not isinstance(fwd_data.get(key, []), list) for key in ("skips", "fills", "equity")):
+                raise _InvalidPayload("Invalid forward result")
+            for row in fwd_data.get("equity", []):
+                if (not isinstance(row, list) or len(row) != 7
+                        or not isinstance(row[0], str) or not isinstance(row[1], str)
+                        or any(type(row[i]) is not int for i in (2, 3, 5, 6))):
+                    raise _InvalidPayload("Invalid forward equity record")
             skips = fwd_data.get("skips") or []
             if skips:
                 _add_alert(
@@ -327,6 +347,22 @@ def _inspect_lab(lab_db):
         }
 
 
+def _inspect_component(name, alerts, inspect, path, *args):
+    """Keep the rest of the health report available when one store is unreadable."""
+    try:
+        return inspect(path, *args)
+    except (OSError, sqlite3.Error) as exc:
+        busy = getattr(exc, "sqlite_errorname", None) in ("SQLITE_BUSY", "SQLITE_LOCKED")
+        code = "database_busy" if busy else "database_error"
+        message = f"Could not read {name} database ({type(exc).__name__})"
+    except (_InvalidPayload, json.JSONDecodeError, UnicodeError):
+        code = "invalid_payload"
+        message = f"Malformed data in {name} database"
+    level = "FAIL" if name in ("paper", "research") else "DEGRADED"
+    _add_alert(alerts, level, name, code, message)
+    return {"present": path.is_file(), "error": code}
+
+
 def collect_report(paper_db, research_db=None, cohort_db=None, lab_db=None, *, as_of=None,
                    max_research_age_hours=6.0, max_paper_age_hours=96.0):
     """Collect read-only operational health and status across paper, research, cohort, and lab DBs."""
@@ -337,11 +373,14 @@ def collect_report(paper_db, research_db=None, cohort_db=None, lab_db=None, *, a
     lab_path = Path(lab_db) if lab_db else paper_path.with_name("lab.sqlite")
     alerts = []
 
-    paper = _inspect_paper(paper_path, alerts, now, max_paper_age_hours)
-    research = _inspect_research(research_path, alerts, now, max_research_age_hours)
-    cohort = _inspect_cohort(cohort_path, alerts)
-    lab = _inspect_lab(lab_path)
-    signals = ai_signals.summarize_signals(research_path)
+    paper = _inspect_component("paper", alerts, _inspect_paper, paper_path, alerts, now, max_paper_age_hours)
+    research = _inspect_component("research", alerts, _inspect_research, research_path, alerts, now, max_research_age_hours)
+    cohort = _inspect_component("cohort", alerts, _inspect_cohort, cohort_path, alerts)
+    lab = _inspect_component("lab", alerts, _inspect_lab, lab_path)
+    if research.get("error") in ("database_error", "database_busy"):
+        signals = {"present": research["present"], "error": research["error"]}
+    else:
+        signals = _inspect_component("ai_signals", alerts, ai_signals.summarize_signals, research_path)
 
     levels = {alert["level"] for alert in alerts}
     status = "FAIL" if "FAIL" in levels else "DEGRADED" if "DEGRADED" in levels else "OK"
@@ -455,12 +494,12 @@ def render_markdown(report):
     if sec:
         lines.append(f"**SEC EDGAR:** tracked={sec['tracked_checked']}, filings={sec['filings_count']}, errors={sec['errors']}")
     coh = report.get("cohort") or {}
-    if coh.get("present"):
+    if coh.get("present") and not coh.get("error"):
         lines.append(
             f"**Multi-ETF Cohort:** arms={len(coh.get('latest_equity', []))}, missed={len(coh.get('missed_deadlines', []))}"
         )
     lab = report.get("lab") or {}
-    if lab.get("present"):
+    if lab.get("present") and not lab.get("error"):
         lines.append(f"**Hypothesis Lab:** trials={lab.get('trials', 0)}, passed_gate={lab.get('passed', 0)}")
     return "\n".join(lines)
 

@@ -10,6 +10,7 @@ import sqlite3
 from tempfile import TemporaryDirectory
 import threading
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
@@ -68,6 +69,61 @@ def _seed_paper(path, now, *, status="success", skips=(), confirm=True):
 
 
 class OpsReportTests(unittest.TestCase):
+    def test_busy_database_recovers_after_writer_releases_lock(self):
+        now = datetime(2026, 12, 11, 20, tzinfo=timezone.utc)
+        with TemporaryDirectory() as tmp:
+            p, r = Path(tmp) / "paper.sqlite", Path(tmp) / "research.sqlite"
+            _seed_paper(p, now)
+            _seed_research(r, now)
+            with closing(sqlite3.connect(r)) as writer:
+                writer.execute("BEGIN EXCLUSIVE")
+                with patch.object(ops_report, "_ro_connect",
+                                  side_effect=lambda path: closing(sqlite3.connect(path, timeout=0))):
+                    report = ops_report.collect_report(p, as_of=now)
+                self.assertEqual(report["status"], "FAIL")
+                self.assertEqual([a["code"] for a in report["alerts"]], ["database_busy"])
+                writer.rollback()
+            self.assertEqual(ops_report.collect_report(p, as_of=now)["status"], "OK")
+
+    def test_unreadable_component_does_not_hide_other_database_health(self):
+        now = datetime(2026, 12, 11, 20, tzinfo=timezone.utc)
+        for name in ["paper", "research", "cohort", "lab"]:
+            with self.subTest(name=name), TemporaryDirectory() as tmp:
+                p, r = Path(tmp) / "paper.sqlite", Path(tmp) / "research.sqlite"
+                _seed_paper(p, now)
+                _seed_research(r, now)
+                broken = Path(tmp) / f"{name}.sqlite"
+                broken.write_bytes(b"invalid synthetic fixture")
+                report = ops_report.collect_report(p, as_of=now)
+                self.assertEqual(report["status"], "FAIL" if name in {"paper", "research"} else "DEGRADED")
+                self.assertEqual(report["alerts"][0]["component"], name)
+                self.assertEqual(report["alerts"][0]["code"], "database_error")
+                self.assertNotIn("invalid synthetic fixture", json.dumps(report))
+                self.assertIn(b"database_error", ops_report.render_html(report))
+                if name != "paper":
+                    self.assertEqual(report["paper"]["latest_forward_run"]["status"], "success")
+                if name != "research":
+                    self.assertEqual(report["research"]["sources"][0]["status"], "OK")
+                self.assertEqual(broken.read_bytes(), b"invalid synthetic fixture")
+
+    def test_bad_run_payload_returns_a_visible_failure_without_echoing_content(self):
+        now = datetime(2026, 12, 11, 20, tzinfo=timezone.utc)
+        with TemporaryDirectory() as tmp:
+            p, r = Path(tmp) / "paper.sqlite", Path(tmp) / "research.sqlite"
+            _seed_paper(p, now)
+            _seed_research(r, now)
+            for payload in ['{"bad fixture', "null", '[]', '{"equity":[[1]]}', '{"skips":{}}',
+                            '{"equity":[["2026-12-04","strategy",null,0,"0",0,0]]}']:
+                with self.subTest(payload=payload):
+                    with closing(paper.connect(p)) as db, db:
+                        db.execute("UPDATE runs SET payload=?", (payload,))
+                    report = ops_report.collect_report(p, as_of=now)
+                    self.assertEqual(report["status"], "FAIL")
+                    self.assertEqual(report["alerts"][0]["code"], "invalid_payload")
+                    self.assertNotIn("bad fixture", ops_report.render_markdown(report))
+                    self.assertIn(b"invalid_payload", ops_report.render_html(report))
+                    self.assertEqual(report["research"]["sources"][0]["status"], "OK")
+
     def test_stale_invalid_and_empty_research_are_visible(self):
         now = datetime(2026, 12, 11, 20, tzinfo=timezone.utc)
         with TemporaryDirectory() as tmp:
