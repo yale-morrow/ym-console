@@ -273,6 +273,38 @@ def _nav_cents(db, *, cohort, arm, opens_or_closes_by_symbol):
     return settled + unsettled + receivable + pos_value
 
 
+def _exit_reserve(shares, spread_cents, per_share_cents):
+    return round_half_up(shares * spread_cents) + round_half_up(shares * per_share_cents)
+
+
+def _funded_buy(desired, held, available, price_cents, spread_cents, per_share_cents, whole_shares):
+    """Cap quantity by both unrounded economics and the actual rounded cash postings."""
+    unit_cost = price_cents + 2 * (spread_cents + per_share_cents)
+    quantity = min(desired, floor_shares(available / unit_cost, whole_shares=whole_shares))
+    old_reserve = _exit_reserve(held, spread_cents, per_share_cents)
+
+    def postings(qty):
+        debit = round_half_up(qty * (price_cents + spread_cents)) + round_half_up(qty * per_share_cents)
+        added = _exit_reserve(held + qty, spread_cents, per_share_cents) - old_reserve
+        return debit, added
+
+    debit, added = postings(quantity)
+    if debit + added > available:
+        # Independently rounded fees can push an otherwise affordable order
+        # over budget. Search the integral share ticks only on that boundary.
+        scale = 1 if whole_shares else SHARE_SCALE
+        lo, hi = 0, int(quantity * scale)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if sum(postings(Fraction(mid, scale))) <= available:
+                lo = mid
+            else:
+                hi = mid - 1
+        quantity = Fraction(lo, scale)
+        debit, added = postings(quantity)
+    return quantity, debit, added
+
+
 def _execute_rebalance(db, *, cohort, arm, session, targets, open_prices, bps_per_side=3,
                        per_share_cents=0, whole_shares=False, min_order_cents=500):
     """Execute sells then buys at session open within settled cash and owned units."""
@@ -294,7 +326,9 @@ def _execute_rebalance(db, *, cohort, arm, session, targets, open_prices, bps_pe
     if any(px <= 0 for px in prices.values()):
         raise ValueError("Execution prices must be positive")
 
-    # 2. Process sells/trims first so positions are freed before any new buys.
+    # Sales settle tomorrow. Commissions exceeding the proceeds must be
+    # covered by settled cash today, never silently waived.
+    sale_shortfall = 0
     for symbol in sorted(set(current) | set(target_weights)):
         held = current.get(symbol, Fraction(0))
         if held <= 0:
@@ -310,11 +344,14 @@ def _execute_rebalance(db, *, cohort, arm, session, targets, open_prices, bps_pe
             continue
         exec_px = open_px * Fraction(10_000 - bps_per_side, 10_000)
         net_proceeds = round_half_up(sell_shares * exec_px * 100) - round_half_up(sell_shares * per_share_cents)
-        net_proceeds = max(0, net_proceeds)
         cost = round_half_up(gross_cents) - net_proceeds
+        shortfall = max(0, -net_proceeds)
+        net_proceeds = max(0, net_proceeds)
         event_id = f"{cohort}/{arm}/sell/{session}/{symbol}"
         if record_event(db, event_id, {"shares": str(sell_shares), "proceeds": net_proceeds, "cost": cost}):
+            sale_shortfall += shortfall
             new_shares = held - sell_shares
+            current[symbol] = new_shares
             if new_shares == 0:
                 db.execute("DELETE FROM positions WHERE cohort=? AND arm=? AND symbol=?", (cohort, arm, symbol))
             else:
@@ -325,7 +362,25 @@ def _execute_rebalance(db, *, cohort, arm, session, targets, open_prices, bps_pe
                 (net_proceeds, max(0, cost), cohort, arm),
             )
 
-    # 3. Process buys within settled cash (reserving estimated exit fee too).
+    # Re-estimate reserves at the current open, including legacy positions.
+    # Spread is deducted from future sale proceeds, so a price rise can use
+    # all available cash for the estimate, but never trigger borrowing.
+    settled = db.execute(
+        "SELECT settled_cents FROM arms WHERE cohort=? AND arm=?", (cohort, arm)
+    ).fetchone()[0] - sale_shortfall
+    if settled < 0:
+        raise ValueError("Insufficient settled cash for sale commission")
+    if sum(round_half_up(q * per_share_cents) for q in current.values()) > settled:
+        raise ValueError("Insufficient settled cash to reserve exit commissions")
+    spread = {sym: px * 100 * bps_per_side / 10_000 for sym, px in prices.items()}
+    reserve = min(settled, sum(
+        _exit_reserve(shares, spread[sym], per_share_cents) for sym, shares in current.items()
+    ))
+    db.execute(
+        "UPDATE arms SET settled_cents=?, fee_reserve_cents=? WHERE cohort=? AND arm=?",
+        (settled, reserve, cohort, arm),
+    )
+
     for symbol in sorted(target_weights):
         weight = target_weights[symbol]
         if weight <= 0:
@@ -336,23 +391,11 @@ def _execute_rebalance(db, *, cohort, arm, session, targets, open_prices, bps_pe
         desired_shares = floor_shares(desired_cents / (open_px * 100), whole_shares=whole_shares)
         if desired_shares <= held:
             continue
-        buy_shares = desired_shares - held
-        exec_px = open_px * Fraction(10_000 + bps_per_side, 10_000)
-        settled_cents = db.execute(
-            "SELECT settled_cents FROM arms WHERE cohort=? AND arm=?", (cohort, arm)
-        ).fetchone()[0]
-        # Reserve both entry friction and worst-case equal exit friction in settled cash.
-        per_share_cost = exec_px * 100 + per_share_cents
-        exit_reserve_per_share = open_px * 100 * Fraction(bps_per_side, 10_000) + per_share_cents
-        affordable = floor_shares(
-            Fraction(settled_cents) / (per_share_cost + exit_reserve_per_share),
-            whole_shares=whole_shares,
+        buy_shares, debit, added = _funded_buy(
+            desired_shares - held, held, settled - reserve, open_px * 100,
+            spread[symbol], per_share_cents, whole_shares,
         )
-        buy_shares = min(buy_shares, affordable)
-        if buy_shares <= 0:
-            continue
-        debit = round_half_up(buy_shares * exec_px * 100) + round_half_up(buy_shares * per_share_cents)
-        if debit < min_order_cents or debit > settled_cents:
+        if debit <= 0 or debit < min_order_cents:
             continue
         cost = debit - round_half_up(buy_shares * open_px * 100)
         event_id = f"{cohort}/{arm}/buy/{session}/{symbol}"
@@ -363,9 +406,12 @@ def _execute_rebalance(db, *, cohort, arm, session, targets, open_prices, bps_pe
                    ON CONFLICT(cohort, arm, symbol) DO UPDATE SET shares=excluded.shares""",
                 (cohort, arm, symbol, str(new_shares)),
             )
+            settled -= debit
+            reserve += added
             db.execute(
-                "UPDATE arms SET settled_cents=settled_cents-?, costs_cents=costs_cents+? WHERE cohort=? AND arm=?",
-                (debit, max(0, cost), cohort, arm),
+                "UPDATE arms SET settled_cents=?, fee_reserve_cents=?, costs_cents=costs_cents+? "
+                "WHERE cohort=? AND arm=?",
+                (settled, reserve, max(0, cost), cohort, arm),
             )
 
 

@@ -11,6 +11,85 @@ import paper_cohort as cohort
 
 
 class PaperCohortTests(unittest.TestCase):
+    def test_unfunded_exit_rolls_back_sells_and_preserves_position(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cohort.sqlite"
+            cohort.initialize(path, cohort="sim", arms=("a",), starting_cents=1000)
+            args = dict(cohort="sim", arm="a", bps_per_side=0)
+            cohort.process_session(
+                path, session="2026-12-07", open_prices={"SPY": "10"}, close_prices={"SPY": "10"},
+                replay_targets={"SPY": "1"}, **args,
+            )
+            with self.assertRaisesRegex(ValueError, "Insufficient settled cash"):
+                cohort.process_session(
+                    path, session="2026-12-08", open_prices={"SPY": "0.01"}, close_prices={"SPY": "0.01"},
+                    per_share_cents=2, replay_targets={}, **args,
+                )
+            with cohort.connect(path) as db:
+                self.assertEqual(db.execute("SELECT shares FROM positions").fetchall(), [("1",)])
+                self.assertEqual(db.execute("SELECT count(*) FROM equity_history").fetchone()[0], 1)
+                self.assertEqual(db.execute("SELECT count(*) FROM events WHERE event_id LIKE '%/sell/%'").fetchone()[0], 0)
+
+    def test_rounded_entry_and_exit_fees_fit_the_last_cent(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cohort.sqlite"
+            cohort.initialize(path, cohort="sim", arms=("a",), starting_cents=5004)
+            # Half a share fits before rounding, but both sides round up.
+            cohort.process_session(
+                path, cohort="sim", arm="a", session="2026-12-07",
+                open_prices={"SPY": "100"}, close_prices={"SPY": "100"},
+                per_share_cents=1, bps_per_side=3, replay_targets={"SPY": "1"},
+            )
+            with cohort.connect(path) as db:
+                held = Fraction(db.execute("SELECT shares FROM positions").fetchone()[0])
+                settled, reserve = db.execute(
+                    "SELECT settled_cents, fee_reserve_cents FROM arms"
+                ).fetchone()
+            self.assertEqual(held, Fraction("0.499999999"))
+            self.assertEqual((settled, reserve), (3, 1))
+
+    def test_each_purchase_preserves_exit_reserves_for_other_positions(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cohort.sqlite"
+            cohort.initialize(path, cohort="sim", arms=("a",))
+            prices = {"SPY": "100", "IWM": "100"}
+            args = dict(cohort="sim", arm="a", open_prices=prices, close_prices=prices,
+                        min_order_cents=1)
+            for day in ("2026-12-07", "2026-12-08"):
+                cohort.process_session(
+                    path, session=day, replay_targets={"SPY": "1/2", "IWM": "1/2"}, **args,
+                )
+                with cohort.connect(path) as db:
+                    settled, reserve = db.execute(
+                        "SELECT settled_cents, fee_reserve_cents FROM arms"
+                    ).fetchone()
+                    # Two positions of roughly $500 at 3 bps per side.
+                    self.assertEqual(reserve, 30)
+                    self.assertGreaterEqual(settled, reserve)
+            cohort.process_session(path, session="2026-12-09", replay_targets={}, **args)
+            with cohort.connect(path) as db:
+                self.assertEqual(db.execute("SELECT fee_reserve_cents FROM arms").fetchone()[0], 0)
+
+    def test_sale_commission_above_proceeds_is_charged_to_cash(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cohort.sqlite"
+            cohort.initialize(path, cohort="sim", arms=("a",), starting_cents=10_000)
+            args = dict(cohort="sim", arm="a", per_share_cents=2, bps_per_side=0)
+            # Ten shares at $5, 20 cents commission per side.
+            cohort.process_session(
+                path, session="2026-12-07", open_prices={"SPY": "5"}, close_prices={"SPY": "5"},
+                replay_targets={"SPY": "1/2"}, **args,
+            )
+            nav = cohort.process_session(
+                path, session="2026-12-08", open_prices={"SPY": "0.01"}, close_prices={"SPY": "0.01"},
+                replay_targets={}, **args,
+            )
+            self.assertEqual(nav, 10_000 - 5_000 + 10 - 40)
+            with cohort.connect(path) as db:
+                self.assertEqual(db.execute(
+                    "SELECT costs_cents, unsettled_cents, fee_reserve_cents FROM arms"
+                ).fetchone(), (40, 0, 0))
+
     def test_invalid_execution_inputs_roll_back_session(self):
         for bad in (
             {"replay_targets": {"SPY": "-1/5"}},
