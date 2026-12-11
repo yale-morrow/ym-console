@@ -2,6 +2,7 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from tempfile import TemporaryDirectory
 from pathlib import Path
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -9,6 +10,27 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import trading_paper as paper
+
+
+class RequestBodyTests(TestCase):
+    def test_cross_origin_post_rejected_without_leaving_unread_input(self):
+        client, server = socket.socketpair()
+        remaining = []
+        with TemporaryDirectory() as folder, client, server:
+            class Handler(paper.make_handler(Path(folder) / "paper.sqlite")):
+                def do_POST(self):
+                    super().do_POST()
+                    remaining.append(self.rfile.read())
+
+            client.settimeout(2)
+            client.sendall(
+                b"POST /auth/login HTTP/1.0\r\nHost: localhost\r\nOrigin: https://foreign.invalid\r\n"
+                b"Content-Length: 2\r\n\r\n{}"
+            )
+            client.shutdown(socket.SHUT_WR)
+            Handler(server, ("127.0.0.1", 0), None)
+            self.assertIn(b" 403 ", client.recv(256))
+            self.assertEqual(remaining, [b""])
 
 
 class ForwardTimingTests(TestCase):

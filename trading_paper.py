@@ -544,6 +544,7 @@ def make_handler(path):
                 raise ValueError("Empty request body")
             if length > max_bytes:
                 raise ValueError("Invalid request body size")
+            self._body_read = True
             return self.rfile.read(length)
 
         def _read_raw_body(self, max_bytes=65536):
@@ -655,6 +656,37 @@ def make_handler(path):
             self._send_bytes(status_code, content_type, body)
 
         def do_POST(self):
+            self._body_read = False
+            self._handle_post()
+            if self.close_connection and not self._body_read:
+                self._discard_small_body()
+
+        def _discard_small_body(self):
+            # Closing a socket with pending input can reset it on Windows and
+            # erase a valid 401/403 response. Never parse rejected input or
+            # wait for a large upload. The reply has already been sent.
+            try:
+                remaining = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                return
+            if not 0 < remaining <= 65536:
+                return
+            deadline = time.monotonic() + 0.25
+            try:
+                while remaining:
+                    timeout = deadline - time.monotonic()
+                    if timeout <= 0:
+                        break
+                    self.connection.settimeout(timeout)
+                    chunk = self.rfile.read1(remaining)
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+            except OSError:
+                # Timeout or peer disconnect after the response.
+                return
+
+        def _handle_post(self):
             source = self.path.split("?", 1)[0].removeprefix("/")
             allowed_posts = (
                 "auth/login", "auth/logout",
