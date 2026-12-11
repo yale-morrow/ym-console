@@ -179,6 +179,8 @@ def eligible_filings(db, as_of, *, symbol=None):
 def sync_filings(path, symbols, *, as_of=None, max_issuers=6, lookback_days=30,
                  fetcher=fetch_json, sleep_fn=time.sleep, min_delay_sec=0.2):
     """Poll a bounded rotating batch of tracked company CIKs from SEC EDGAR."""
+    # Seeding, SQL placeholders and bindings must see the same issuer list.
+    symbols = tuple(dict.fromkeys(symbols))
     now = (as_of or datetime.now(timezone.utc)).astimezone(timezone.utc)
     seen_utc = now.isoformat(timespec="seconds")
     cutoff_date = (now.date() - timedelta(days=lookback_days)).isoformat()

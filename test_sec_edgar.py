@@ -14,6 +14,16 @@ import sec_edgar
 
 
 class SecEdgarTests(unittest.TestCase):
+    def test_single_pass_symbols_seed_and_rotate(self):
+        def fetch(_url):
+            return b"{}", {"filings": {"recent": {}}}
+
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "research.sqlite"
+            for symbols, expected in ((iter(["AMD", "NVDA", "AMD"]), 2), (iter([]), 0)):
+                counts = sec_edgar.sync_filings(path, symbols, fetcher=fetch, min_delay_sec=0)
+                self.assertEqual(counts, (expected, 0, 0))
+
     def test_malformed_submission_does_not_abort_issuer_batch(self):
         def fake_fetcher(url):
             payload = [] if "0000002488" in url else {"filings": {"recent": {}}}
