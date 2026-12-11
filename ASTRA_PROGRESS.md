@@ -15,6 +15,9 @@ CONTEXT.md absent here. Read the original Trading workspace mandate.
 Run `git status -sb` and `git log --oneline 01e6c62..HEAD`. Inspect unfinished diffs.
 Use `$env:PYTHONPATH="$env:TEMP\ym-console-ci-312-deps"` and `py -3.12 -B -m unittest`
 with targeted modules, then both .github/workflows/ci.yml suites.
-Phase 1 next: reproduce SEC iterator loss. Parallel ownership covers ledger/cohort/forward
-and backups/ops. Then lab timing, research validation, intelligence, performance,
-responsive UI, verification and offline report.
+Phase 2 in progress. SEC 19f4e18, AI timing e859001, seals d656504, replay
+e86812f / 8a8c1da, offload 6ece540. Targeted groups passed (4 SEC, 10 lab/AI,
+9 offload, overlapping). Backup and forward fixes in parallel, see git log.
+Next: verify reserved execution costs, implement paired walk-forward sensitivity
+and bootstrap, audit feeds/EOD, intelligence, performance, UI and offline report.
+No historical market tape in the checkout. Local runs table has only a fixture.
