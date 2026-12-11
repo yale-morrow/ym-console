@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from test_helpers import ensure_repo_on_path
 
@@ -16,6 +17,42 @@ import lab_offload_runner as lor
 
 
 class TestLabOffloadRunner(unittest.TestCase):
+    def test_rebalance_uses_prior_close_and_exact_cadence(self):
+        market = lor.generate_synthetic_market(10)
+        config = lor.BacktestConfig(rebalance_days=3)
+        with patch.object(market, "select_top_targets", return_value=[]) as select:
+            lor.CashPortfolioSimulator(market, 100, config).run(2, 9, {})
+        self.assertEqual([call.args[0] for call in select.call_args_list], [1, 4, 7])
+
+    def test_stop_observed_at_close_exits_next_close_with_both_fees(self):
+        market = lor.MarketData(["2026-01-05", "2026-01-06", "2026-01-07"], ["A"],
+                                {"A": [100, 90, 70]}, "fixture")
+        sim = lor.CashPortfolioSimulator(market, 101, lor.BacktestConfig(slippage_bps=0))
+        sim.buy("A", 0, 101)
+        with patch.object(market, "select_top_targets", return_value=["A"]):
+            result = sim.run(1, 2, {})
+        self.assertEqual(result["stop_loss_triggers"], 1)
+        self.assertEqual(result["ending_trading_equity_usd"], 69)
+        self.assertEqual(result["total_realized_position_losses_usd"], 32)
+        self.assertEqual(result["trade_count"], 2)
+
+    def test_invalid_config_rejected_before_schedule_construction(self):
+        for args in (dict(test_window_days=0), dict(account_sizes=(float("nan"),)),
+                     dict(slippage_bps=-1), dict(commission_per_trade_usd=-1),
+                     dict(rebalance_days=0), dict(candidate_lookbacks=())):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                lor.BacktestConfig(**args)
+
+    def test_missing_and_conflicting_prices_never_become_fills(self):
+        dates = lor.generate_synthetic_market(31).dates
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad.csv"
+            lines = ["date,ticker,close"] + [f"{day},A,1" for day in dates]
+            for extra in ([f"{dates[1]},A,2"], [f"{dates[0]},B,3"]):
+                path.write_text("\n".join(lines + extra), encoding="utf-8")
+                with self.subTest(extra=extra), self.assertRaises(ValueError):
+                    lor.load_market_csv(path)
+
     def test_demo_sweep_enforces_invariants_and_schema(self) -> None:
         market = lor.generate_synthetic_market(num_days=420, seed=7)
         result = lor.run_backtest_suite(market)
@@ -49,6 +86,8 @@ class TestLabOffloadRunner(unittest.TestCase):
             self.assertEqual(rc, 0)
             payload = json.loads(out_path.read_text(encoding="utf-8"))
             self.assertEqual(payload["market_source"], "prices.csv")
+            self.assertEqual(payload["evidence_type"], "short_sample_fixed_rule")
+            self.assertEqual(payload["overall_gatekeeper_verdict"], "HOLD_RESEARCH")
             self.assertEqual(len(payload["account_size_sweep"]), 4)
 
     def test_csv_loader_orders_mixed_iso_date_formats_chronologically(self) -> None:

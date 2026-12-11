@@ -45,6 +45,23 @@ class BacktestConfig:
     benchmark_slippage_bps: float = 2.0
     reference_capital_usd: float = 25000.0
 
+    def __post_init__(self) -> None:
+        periods = (self.rebalance_days, self.top_k, self.trend_sma_days, self.train_window_days,
+                   self.test_window_days, *self.candidate_lookbacks)
+        if not self.candidate_lookbacks or any(type(n) is not int or n <= 0 for n in periods):
+            raise ValueError("Windows, lookbacks and portfolio count must be positive integers")
+        if not self.account_sizes or any(not math.isfinite(x) or x <= 0
+                                         for x in (*self.account_sizes, self.reference_capital_usd)):
+            raise ValueError("Capital must be finite and positive")
+        costs = (self.commission_per_trade_usd, self.benchmark_commission_per_trade_usd,
+                 self.annual_operating_expense_usd, self.cash_annual_yield_pct)
+        if any(not math.isfinite(x) or x < 0 for x in costs):
+            raise ValueError("Costs and cash yield must be finite and non-negative")
+        if any(not 0 <= bps < 10000 for bps in (self.slippage_bps, self.benchmark_slippage_bps)):
+            raise ValueError("Invalid execution friction")
+        if not 0 < self.max_position_loss_pct <= 100 or not 0 <= self.max_allowed_drawdown_pct <= 100:
+            raise ValueError("Invalid position stop or drawdown limit")
+
 
 @dataclasses.dataclass
 class Position:
@@ -52,6 +69,7 @@ class Position:
     shares: float
     entry_price: float
     entry_date: str
+    entry_fee: float = 0.0
 
 
 @dataclasses.dataclass
@@ -88,7 +106,7 @@ class CashPortfolioSimulator:
     """Encapsulates strictly cash-funded simulation state, fills, stop-losses, and drawdown math."""
 
     def __init__(self, market: MarketData, starting_capital: float, config: BacktestConfig) -> None:
-        if starting_capital <= 0:
+        if not math.isfinite(starting_capital) or starting_capital <= 0:
             raise ValueError("starting_capital must be positive.")
         self.market = market
         self.starting_capital = float(starting_capital)
@@ -115,7 +133,7 @@ class CashPortfolioSimulator:
         self.equity_curve: List[Dict[str, object]] = []
 
     def _assert_cash_non_negative(self) -> None:
-        if self.cash < -1e-6:
+        if not math.isfinite(self.cash) or self.cash < -1e-6:
             raise RuntimeError(f"Cash-only invariant violated: cash={self.cash:.6f}")
         self.cash = max(0.0, self.cash)
         self.min_cash_observed = min(self.min_cash_observed, self.cash)
@@ -135,7 +153,7 @@ class CashPortfolioSimulator:
         if is_stop_loss:
             self.stop_loss_triggers += 1
 
-        entry_cost = pos.shares * pos.entry_price
+        entry_cost = pos.shares * pos.entry_price + pos.entry_fee
         pnl = net - entry_cost
         if pnl < 0:
             loss_usd = abs(pnl)
@@ -147,6 +165,8 @@ class CashPortfolioSimulator:
 
     def buy(self, ticker: str, day_idx: int, budget_usd: float) -> None:
         comm = self.config.commission_per_trade_usd
+        if ticker in self.positions:
+            raise ValueError("Duplicate position")
         available = min(budget_usd, self.cash)
         if available <= comm + 1e-6:
             return
@@ -168,24 +188,27 @@ class CashPortfolioSimulator:
         self.total_commission_usd += comm
         self.total_slippage_usd += shares * mid * self.slip_rate
         self.trade_count += 1
-        self.positions[ticker] = Position(ticker, shares, exec_price, self.market.dates[day_idx])
+        self.positions[ticker] = Position(ticker, shares, exec_price, self.market.dates[day_idx], comm)
         self._assert_cash_non_negative()
 
-    def apply_stop_losses(self, day_idx: int) -> None:
-        to_stop: List[str] = []
-        for ticker, pos in self.positions.items():
-            cur = self.market.prices[ticker][day_idx]
-            loss_pct = ((pos.entry_price - cur) / pos.entry_price) * 100.0
-            if loss_pct > 0:
-                self.max_single_position_loss_pct = max(self.max_single_position_loss_pct, loss_pct)
-                self.max_single_position_loss_usd = max(self.max_single_position_loss_usd, (pos.entry_price - cur) * pos.shares)
-            if loss_pct >= self.config.max_position_loss_pct:
-                to_stop.append(ticker)
-        for ticker in to_stop:
-            self.sell(ticker, day_idx, is_stop_loss=True)
+    def apply_stop_losses(self, day_idx: int) -> set[str]:
+        # With close-only input, yesterday's trigger can first fill at today's close.
+        stopped = set()
+        if day_idx == 0:
+            return stopped
+        for ticker, pos in list(self.positions.items()):
+            prior = self.market.prices[ticker][day_idx - 1]
+            if (pos.entry_price - prior) * 100 >= self.config.max_position_loss_pct * pos.entry_price:
+                self.sell(ticker, day_idx, is_stop_loss=True)
+                stopped.add(ticker)
+        return stopped
 
-    def rebalance(self, day_idx: int, lookback: int) -> None:
-        targets = self.market.select_top_targets(day_idx, lookback, self.config.trend_sma_days, self.config.top_k)
+    def rebalance(self, day_idx: int, lookback: int, stopped: Optional[set[str]] = None) -> None:
+        if day_idx == 0:
+            return
+        targets = self.market.select_top_targets(day_idx - 1, lookback, self.config.trend_sma_days, self.config.top_k)
+        if stopped:
+            targets = [t for t in targets if t not in stopped]
         for ticker in [t for t in list(self.positions) if t not in targets]:
             self.sell(ticker, day_idx, is_stop_loss=False)
         if not targets:
@@ -198,6 +221,11 @@ class CashPortfolioSimulator:
 
     def mark_to_market(self, day_idx: int, record_curve: bool) -> None:
         holdings = sum(p.shares * self.market.prices[t][day_idx] for t, p in self.positions.items())
+        for ticker, pos in self.positions.items():
+            basis = pos.shares * pos.entry_price + pos.entry_fee
+            loss = basis - pos.shares * self.market.prices[ticker][day_idx]
+            self.max_single_position_loss_pct = max(self.max_single_position_loss_pct, loss / basis * 100)
+            self.max_single_position_loss_usd = max(self.max_single_position_loss_usd, loss)
         equity = self.cash + holdings
         if not self.positions:
             self.days_in_cash += 1
@@ -216,16 +244,12 @@ class CashPortfolioSimulator:
         self._assert_cash_non_negative()
 
     def run(self, start_idx: int, end_idx: int, lookback_schedule: Dict[int, int], *, record_curve: bool = True) -> Dict[str, object]:
-        days_since_rebal = self.config.rebalance_days
         for day_idx in range(start_idx, end_idx + 1):
             if self.daily_cash_rate > 0.0 and self.cash > 0.0:
                 self.cash *= 1.0 + self.daily_cash_rate
-            self.apply_stop_losses(day_idx)
-            if days_since_rebal >= self.config.rebalance_days:
-                self.rebalance(day_idx, lookback_schedule.get(day_idx, self.config.candidate_lookbacks[0]))
-                days_since_rebal = 0
-            else:
-                days_since_rebal += 1
+            stopped = self.apply_stop_losses(day_idx)
+            if (day_idx - start_idx) % self.config.rebalance_days == 0:
+                self.rebalance(day_idx, lookback_schedule.get(day_idx, self.config.candidate_lookbacks[0]), stopped)
             self.mark_to_market(day_idx, record_curve)
 
         num_days = (end_idx - start_idx) + 1
@@ -266,6 +290,13 @@ class WalkForwardBacktester:
     def __init__(self, market: MarketData, config: Optional[BacktestConfig] = None) -> None:
         self.market = market
         self.config = config or BacktestConfig()
+        if (len(market.dates) < 2 or market.dates != sorted(set(market.dates))
+                or not market.tickers or len(set(market.tickers)) != len(market.tickers)):
+            raise ValueError("Need unique tickers and ordered, distinct dates")
+        for ticker in market.tickers:
+            prices = market.prices.get(ticker, [])
+            if len(prices) != len(market.dates) or any(not math.isfinite(p) or p <= 0 for p in prices):
+                raise ValueError(f"Incomplete or invalid price series for {ticker}")
 
     def _simulate_benchmark(self, start_idx: int, end_idx: int, capital: float, record_curve: bool) -> Dict[str, object]:
         cash = float(capital)
@@ -372,6 +403,10 @@ class WalkForwardBacktester:
     def run_suite(self) -> Dict[str, object]:
         cfg = self.config
         oos_start, oos_end, sched, folds = self._build_schedule()
+        trained = folds[0]["train_sharpe"] is not None
+        evidence = "out_of_sample_walk_forward_backtest" if trained else "short_sample_fixed_rule"
+        if self.market.source.startswith("synthetic_seed_"):
+            evidence = "synthetic_" + evidence
         cal_days = max(1, (dt.date.fromisoformat(self.market.dates[oos_end]) - dt.date.fromisoformat(self.market.dates[oos_start])).days)
         period_opex = round(cfg.annual_operating_expense_usd * (cal_days / 365.25), 2)
         ref_cap = cfg.reference_capital_usd if cfg.reference_capital_usd in cfg.account_sizes else cfg.account_sizes[-1]
@@ -379,12 +414,15 @@ class WalkForwardBacktester:
         for capital in cfg.account_sizes:
             rec = math.isclose(capital, ref_cap, rel_tol=1e-9)
             row, sc, bc = self._evaluate_account_tier(capital, oos_start, oos_end, sched, period_opex, rec)
+            if not trained:
+                row["gate_checks"]["adequate_training_history"] = False
+                row["gatekeeper_verdict"] = "HOLD"
             account_rows.append(row)
             if rec:
                 ref_curve, ref_bench_curve = sc, bc
         return {
             "schema_version": "1.0", "generated_utc": utc_now_iso(), "simulation_only": SIMULATION_ONLY,
-            "evidence_type": "out_of_sample_walk_forward_backtest", "market_source": self.market.source,
+            "evidence_type": evidence, "execution": "prior close signal, next close fill", "market_source": self.market.source,
             "tickers": self.market.tickers,
             "oos_date_range": {"start": self.market.dates[oos_start], "end": self.market.dates[oos_end], "trading_days": (oos_end - oos_start) + 1, "calendar_days": cal_days},
             "friction_and_rules": {"cash_funded_only": True, "commission_per_trade_usd": cfg.commission_per_trade_usd, "slippage_bps": cfg.slippage_bps, "annual_operating_expense_usd": cfg.annual_operating_expense_usd, "max_position_loss_pct": cfg.max_position_loss_pct, "max_allowed_drawdown_pct": cfg.max_allowed_drawdown_pct},
@@ -441,16 +479,17 @@ def load_market_csv(csv_path: str | pathlib.Path) -> MarketData:
             val = float(c_s)
             if val <= 0 or math.isnan(val) or math.isinf(val):
                 raise ValueError(f"Invalid close price on row {row_num}: {c_s}")
-            raw.setdefault(day, {})[t_s] = val
+            if raw.setdefault(day, {}).get(t_s, val) != val:
+                raise ValueError(f"Conflicting close for {t_s} on {day}")
+            raw[day][t_s] = val
             tickers_set.add(t_s)
     tickers = sorted(tickers_set)
-    aligned_dates, aligned_prices, last_seen = [], {t: [] for t in tickers}, {}
-    for d in sorted(raw):
-        last_seen.update(raw[d])
-        if len(last_seen) == len(tickers):
-            aligned_dates.append(d)
-            for t in tickers:
-                aligned_prices[t].append(last_seen[t])
+    aligned_dates, aligned_prices = sorted(raw), {t: [] for t in tickers}
+    for d in aligned_dates:
+        for t in tickers:
+            if t not in raw[d]:
+                raise ValueError(f"Missing close for {t} on {d}. Supply an aligned, fixed universe.")
+            aligned_prices[t].append(raw[d][t])
     if len(aligned_dates) < 30:
         raise ValueError(f"Need at least 30 aligned trading dates; got {len(aligned_dates)}.")
     return MarketData(dates=aligned_dates, tickers=tickers, prices=aligned_prices, source=str(path.name))
