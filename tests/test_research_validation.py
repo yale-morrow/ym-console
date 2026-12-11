@@ -8,6 +8,7 @@ from test_helpers import ensure_repo_on_path
 ensure_repo_on_path()
 
 import research_validation as rv
+from gemini_client import GeminiRestClient
 
 
 class ValidationTests(unittest.TestCase):
@@ -47,13 +48,17 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             rv.validate(rv.generate_synthetic_market(90))
 
-    def test_ai_contribution_uses_microcents_and_matched_controls(self):
+    def test_ai_contribution_uses_microusd_and_matched_controls(self):
         common = dict(sessions=20, buy_hold_pnl_cents=0, cash_pnl_cents=0, turnover_orders=1, costs_cents=2)
         rows = [(str(i), kind, 20, "weekly", dict(common, net_pnl_cents=i)) for i, kind in
                 enumerate(("momentum", "edgar_momentum", "ai_momentum"))]
-        out = rv.signal_contribution(rows, inference_microcents=2_000_001, operating_cents=1)
-        self.assertEqual(out["ai_momentum"]["increment_vs_price_microcents"], -1)
-        self.assertEqual(out["ai_momentum"]["after_expenses_microcents"], -1_000_001)
+        out = rv.signal_contribution(rows, inference_microusd=20_001, operating_cents=1)
+        self.assertEqual(out["ai_momentum"]["increment_vs_price_microusd"], -1)
+        self.assertEqual(out["ai_momentum"]["after_expenses_microusd"], -10_001)
+        # The existing API field is named microcents but actually stores millionths of a dollar.
+        cost = GeminiRestClient.compute_microcents(1000, 1000)
+        out = rv.signal_contribution(rows, inference_microusd=cost)
+        self.assertEqual(out["ai_momentum"]["after_expenses_microusd"], 18_250)
         rows[-1][-1]["sessions"] = 99
         with self.assertRaises(ValueError):
-            rv.signal_contribution(rows, inference_microcents=0)
+            rv.signal_contribution(rows, inference_microusd=0)

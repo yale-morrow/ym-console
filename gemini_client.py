@@ -23,7 +23,10 @@ class GeminiRestClient:
 
     @staticmethod
     def compute_microcents(in_tok, out_tok):
-        """Ballpark cost in microcents ($0.25/1M input, $1.50/1M output)."""
+        """Estimate in millionths of a dollar, despite the legacy field name.
+
+        Assumes $0.25/1M input and $1.50/1M output. This is not a billing receipt.
+        """
         return (max(0, int(in_tok)) * 25 + 99) // 100 + (max(0, int(out_tok)) * 150 + 99) // 100
 
     @classmethod

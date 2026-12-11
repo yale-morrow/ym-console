@@ -56,9 +56,9 @@ def paired_bootstrap(strategy, benchmark, *, expense=0, seed=42, samples=500, bl
     return {f"p{p:02d}_pp": round(excess[round((samples - 1) * p / 100)], 4) for p in (5, 50, 95)}
 
 
-def signal_contribution(results, *, inference_microcents, operating_cents=0):
+def signal_contribution(results, *, inference_microusd, operating_cents=0):
     """Compare the matched 20-session lab arms, charging the full incremental AI bill."""
-    if any(type(v) is not int or v < 0 for v in (inference_microcents, operating_cents)):
+    if any(type(v) is not int or v < 0 for v in (inference_microusd, operating_cents)):
         raise ValueError("Expenses must be nonnegative integers")
     matched = {kind: m for _, kind, lb, cadence, m in results if lb == 20 and cadence == "weekly"}
     price = matched["momentum"]
@@ -67,12 +67,12 @@ def signal_contribution(results, *, inference_microcents, operating_cents=0):
         m = matched[kind]
         if any(m[key] != price[key] for key in ("sessions", "buy_hold_pnl_cents", "cash_pnl_cents")):
             raise ValueError("Mismatched controls")
-        inference = inference_microcents if kind == "ai_momentum" else 0
-        net = (m["net_pnl_cents"] - operating_cents) * 1_000_000 - inference
+        inference = inference_microusd if kind == "ai_momentum" else 0
+        net = (m["net_pnl_cents"] - operating_cents) * 10_000 - inference
         rows[kind] = {
-            "after_expenses_microcents": net,
-            "increment_vs_price_microcents": net - (price["net_pnl_cents"] - operating_cents) * 1_000_000,
-            "trading_cost_cents": m["costs_cents"], "inference_microcents": inference,
+            "after_expenses_microusd": net,
+            "increment_vs_price_microusd": net - (price["net_pnl_cents"] - operating_cents) * 10_000,
+            "trading_cost_cents": m["costs_cents"], "inference_microusd": inference,
             "operating_cents": operating_cents, "orders": m["turnover_orders"],
             "missing_source": m.get("confirmation_source_missing", False),
         }
