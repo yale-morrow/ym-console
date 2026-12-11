@@ -68,6 +68,51 @@ def _seed_paper(path, now, *, status="success", skips=(), confirm=True):
 
 
 class OpsReportTests(unittest.TestCase):
+    def test_stale_invalid_and_empty_research_are_visible(self):
+        now = datetime(2026, 12, 11, 20, tzinfo=timezone.utc)
+        with TemporaryDirectory() as tmp:
+            p, r = Path(tmp) / "paper.sqlite", Path(tmp) / "research.sqlite"
+            _seed_paper(p, now)
+            _seed_research(r, now, age_hours=8)
+            report = ops_report.collect_report(p, as_of=now)
+            self.assertEqual(report["research"]["sources"][0]["status"], "STALE")
+            self.assertIn(b"<td>STALE</td>", ops_report.render_html(report))
+            with closing(sqlite3.connect(r)) as db, db:
+                db.execute("UPDATE checks SET last_success='invalid'")
+                db.execute("UPDATE market_news SET last_success=?", ((now + timedelta(hours=2)).isoformat(),))
+            report = ops_report.collect_report(p, as_of=now)
+            self.assertEqual(report["status"], "DEGRADED")
+            self.assertEqual(report["research"]["sources"][0]["status"], "INVALID")
+            self.assertEqual(report["research"]["market_news"]["status"], "INVALID")
+            self.assertIsNone(report["research"]["market_news"]["age_hours"])
+            with closing(sqlite3.connect(r)) as db, db:
+                db.execute("DELETE FROM checks")
+                db.execute("DELETE FROM market_news")
+            report = ops_report.collect_report(p, as_of=now)
+            self.assertEqual(report["status"], "DEGRADED")
+            self.assertEqual({a["code"] for a in report["alerts"]}, {"no_feed_checks", "no_news_checks"})
+
+    def test_edgar_freshness_uses_last_success_across_rotating_batch(self):
+        now = datetime(2026, 12, 11, 20, tzinfo=timezone.utc)
+        with TemporaryDirectory() as tmp:
+            p, r = Path(tmp) / "paper.sqlite", Path(tmp) / "research.sqlite"
+            _seed_paper(p, now)
+            _seed_research(r, now)
+            with closing(sqlite3.connect(r)) as db, db:
+                db.execute("CREATE TABLE sec_checks_v1 (symbol, checked_utc, last_success_utc, error)")
+                db.execute("CREATE TABLE sec_filings_v1 (symbol, form, filing_date, acceptance_utc, title)")
+                stale = (now - timedelta(hours=8)).isoformat()
+                db.execute("INSERT INTO sec_checks_v1 VALUES ('AAA', ?, ?, NULL)", (stale, stale))
+            report = ops_report.collect_report(p, as_of=now)
+            self.assertEqual(report["status"], "DEGRADED")
+            self.assertEqual([a["code"] for a in report["alerts"]], ["stale_sec"])
+            with closing(sqlite3.connect(r)) as db, db:
+                fresh = (now - timedelta(hours=1)).astimezone(timezone(timedelta(hours=-8))).isoformat()
+                db.execute("INSERT INTO sec_checks_v1 VALUES ('BBB', ?, ?, NULL)", (fresh, fresh))
+            report = ops_report.collect_report(p, as_of=now)
+            self.assertEqual(report["status"], "OK")
+            self.assertEqual(report["research"]["sec_edgar"]["age_hours"], 1.0)
+
     def test_fixture_does_not_mask_stale_or_blocked_forward_job(self):
         now = datetime(2026, 12, 11, 20, tzinfo=timezone.utc)
         for status, code, level in [("success", "stale_run", "DEGRADED"), ("blocked", "blocked_run", "FAIL")]:

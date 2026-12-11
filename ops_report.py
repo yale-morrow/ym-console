@@ -172,6 +172,26 @@ def _inspect_paper(paper_db, alerts, as_of, max_paper_age_hours):
     return summary
 
 
+def _feed_health(alerts, kind, label, checked, last_success, error, as_of, max_age):
+    age_h = _age_hours(last_success, as_of)
+    if error is not None:
+        status = "ERROR"
+        _add_alert(alerts, "DEGRADED", "research", f"{kind}_error", f"{label}: {error}")
+    elif age_h is None:
+        status = "INVALID" if last_success else "NEVER"
+        reason = "has an invalid or future success timestamp" if last_success else "has never succeeded"
+        _add_alert(alerts, "DEGRADED", "research", f"stale_{kind}", f"{label} {reason}")
+    elif age_h > max_age:
+        status = "STALE"
+        _add_alert(alerts, "DEGRADED", "research", f"stale_{kind}", f"{label} last succeeded {age_h:.1f}h ago")
+    else:
+        status = "OK"
+    return {
+        "status": status, "checked": checked, "last_success": last_success,
+        "age_hours": round(age_h, 2) if age_h is not None else None, "error": error,
+    }
+
+
 def _inspect_research(research_db, alerts, as_of, max_research_age_hours):
     summary = {"present": False}
     path = Path(research_db)
@@ -184,27 +204,14 @@ def _inspect_research(research_db, alerts, as_of, max_research_age_hours):
         checks = db.execute(
             "SELECT source, checked, last_success, error, entries FROM checks ORDER BY source"
         ).fetchall()
-        sources = []
-        errored = 0
-        for source, checked, last_success, error, entries in checks:
-            age_h = _age_hours(last_success, as_of)
-            sources.append({
-                "source": source,
-                "checked": checked,
-                "last_success": last_success,
-                "age_hours": round(age_h, 2) if age_h is not None else None,
-                "error": error,
-                "entries": entries,
-            })
-            if error is not None:
-                errored += 1
-                _add_alert(alerts, "DEGRADED", "research", "feed_error", f"{source}: {error}")
-            elif age_h is None or age_h > max_research_age_hours:
-                _add_alert(
-                    alerts, "DEGRADED", "research", "stale_feed",
-                    f"{source} last succeeded {age_h:.1f}h ago" if age_h is not None else f"{source} has never succeeded",
-                )
-        if checks and errored == len(checks):
+        sources = [
+            {"source": source, "entries": entries,
+             **_feed_health(alerts, "feed", source, checked, last_success, error, as_of, max_research_age_hours)}
+            for source, checked, last_success, error, entries in checks
+        ]
+        if not sources:
+            _add_alert(alerts, "DEGRADED", "research", "no_feed_checks", "No research feed checks recorded")
+        elif all(row["status"] == "ERROR" for row in sources):
             _add_alert(alerts, "FAIL", "research", "all_feeds_failed", "All research RSS/Atom feeds failed")
         summary["sources"] = sources
 
@@ -212,21 +219,11 @@ def _inspect_research(research_db, alerts, as_of, max_research_age_hours):
         if has_news:
             news = db.execute("SELECT checked, last_success, error FROM market_news WHERE id=1").fetchone()
             if news:
-                checked, last_success, error = news
-                age_h = _age_hours(last_success, as_of)
-                summary["market_news"] = {
-                    "checked": checked,
-                    "last_success": last_success,
-                    "age_hours": round(age_h, 2) if age_h is not None else None,
-                    "error": error,
-                }
-                if error is not None:
-                    _add_alert(alerts, "DEGRADED", "research", "news_error", f"Watchlist news error: {error}")
-                elif age_h is None or age_h > max_research_age_hours:
-                    _add_alert(
-                        alerts, "DEGRADED", "research", "stale_news",
-                        f"Watchlist news last succeeded {age_h:.1f}h ago" if age_h is not None else "Watchlist news has never succeeded",
-                    )
+                summary["market_news"] = _feed_health(
+                    alerts, "news", "Watchlist news", *news, as_of, max_research_age_hours
+                )
+            else:
+                _add_alert(alerts, "DEGRADED", "research", "no_news_checks", "No watchlist news checks recorded")
         has_items = db.execute("SELECT 1 FROM sqlite_master WHERE name='research_items_v1'").fetchone()
         if has_items:
             summary["item_counts"] = dict(
@@ -248,8 +245,15 @@ def _inspect_research(research_db, alerts, as_of, max_research_age_hours):
             sec_errors = [row for row in sec_rows if row[3] is not None]
             for sym, _, _, err in sec_errors:
                 _add_alert(alerts, "DEGRADED", "research", "sec_edgar_error", f"SEC EDGAR {sym}: {err}")
+            # Issuers rotate in bounded batches. Check the poller, not every issuer's age.
+            good = [(age, stamp) for _, _, stamp, _ in sec_rows if (age := _age_hours(stamp, as_of)) is not None]
+            age_h, last_success = min(good, default=(None, None))
+            if sec_rows and (age_h is None or age_h > max_research_age_hours):
+                _add_alert(alerts, "DEGRADED", "research", "stale_sec", "No recent valid SEC EDGAR sync")
             summary["sec_edgar"] = {
                 "tracked_checked": len(sec_rows),
+                "last_success": last_success,
+                "age_hours": round(age_h, 2) if age_h is not None else None,
                 "errors": len(sec_errors),
                 "filings_count": db.execute("SELECT count(*) FROM sec_filings_v1").fetchone()[0],
                 "recent_filings": [
@@ -408,8 +412,8 @@ def render_html(report):
     if sources:
         parts.append("<h2>Research feeds</h2>")
         rows = "".join(
-            f"<tr><td>{escape(s['source'])}</td><td>{escape(s['error'] or 'OK')}</td>"
-            f"<td>{escape(str(s['age_hours']) + 'h' if s['age_hours'] is not None else 'never')}</td>"
+            f"<tr><td>{escape(s['source'])}</td><td>{escape(s['error'] or s.get('status', 'UNKNOWN'))}</td>"
+            f"<td>{escape(str(s['age_hours']) + 'h' if s['age_hours'] is not None else 'unknown')}</td>"
             f"<td>{s['entries']}</td></tr>"
             for s in sources
         )
@@ -444,7 +448,8 @@ def render_markdown(report):
     news = (report["research"] or {}).get("market_news")
     if news:
         lines.append(
-            f"**Research Watchlist News:** error={news['error'] or 'none'}, age={news['age_hours']}h"
+            f"**Research Watchlist News:** {news['error'] or news.get('status', 'UNKNOWN')}, "
+            f"last success={news['last_success'] or 'unknown'}"
         )
     sec = (report["research"] or {}).get("sec_edgar")
     if sec:
