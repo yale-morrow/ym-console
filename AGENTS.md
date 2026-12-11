@@ -37,3 +37,4 @@ Also at every fifth-chat checkpoint (or after major deployments if `git status -
 | 13 | 2026-12-08 - Zyte cache and cross-device Focus Mode backend integration | |
 | 14 | 2026-12-08 - Azure/Tailscale dashboard polish, Focus Mode visuals, and latest Zyte jobs | |
 | 15 | 2026-12-08 - Pageclip Inbox connector and Scratchpad integration | Reviewed project decisions and worktree hygiene. |
+| 16 | 2026-12-11 - Overnight audit progress and recovery review | |

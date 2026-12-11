@@ -119,7 +119,14 @@ def filing_url(cik, accession_number, primary_document):
 
 def extract_recent_filings(symbol, cik, submission, *, cutoff_date, seen_utc, payload_hash):
     """Extract target filings from an SEC submissions JSON payload."""
-    recent = (submission.get("filings") or {}).get("recent") or {}
+    if not isinstance(submission, dict):
+        raise ValueError("Invalid SEC submissions response")
+    filings = submission.get("filings") or {}
+    if not isinstance(filings, dict):
+        raise ValueError("Invalid SEC filings object")
+    recent = filings.get("recent") or {}
+    if not isinstance(recent, dict):
+        raise ValueError("Invalid SEC recent filings object")
     accessions = recent.get("accessionNumber") or []
     forms = recent.get("form") or []
     filing_dates = recent.get("filingDate") or []

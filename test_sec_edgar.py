@@ -14,6 +14,18 @@ import sec_edgar
 
 
 class SecEdgarTests(unittest.TestCase):
+    def test_malformed_submission_does_not_abort_issuer_batch(self):
+        def fake_fetcher(url):
+            payload = [] if "0000002488" in url else {"filings": {"recent": {}}}
+            return json.dumps(payload).encode(), payload
+
+        with TemporaryDirectory() as tmp:
+            counts = sec_edgar.sync_filings(
+                Path(tmp) / "research.sqlite", ["AMD", "NVDA"],
+                fetcher=fake_fetcher, min_delay_sec=0,
+            )
+        self.assertEqual(counts, (1, 0, 1))
+
     def test_point_in_time_leakage_gate_and_rotation(self):
         # Filing published at 09:20 ET (14:20 UTC) but received locally at 10:05 ET (15:05 UTC)
         # must NOT be eligible at 09:45 ET (14:45 UTC).
