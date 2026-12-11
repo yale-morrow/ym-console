@@ -27,14 +27,29 @@ class TestLabOffloadRunner(unittest.TestCase):
     def test_stop_observed_at_close_exits_next_close_with_both_fees(self):
         market = lor.MarketData(["2026-01-05", "2026-01-06", "2026-01-07"], ["A"],
                                 {"A": [100, 90, 70]}, "fixture")
-        sim = lor.CashPortfolioSimulator(market, 101, lor.BacktestConfig(slippage_bps=0))
-        sim.buy("A", 0, 101)
+        sim = lor.CashPortfolioSimulator(market, 102, lor.BacktestConfig(slippage_bps=0))
+        sim.buy("A", 0, 102)
+        self.assertAlmostEqual(sim.cash, 1)  # reserve the exit commission
         with patch.object(market, "select_top_targets", return_value=["A"]):
             result = sim.run(1, 2, {})
         self.assertEqual(result["stop_loss_triggers"], 1)
-        self.assertEqual(result["ending_trading_equity_usd"], 69)
+        self.assertEqual(result["ending_trading_equity_usd"], 70)
         self.assertEqual(result["total_realized_position_losses_usd"], 32)
         self.assertEqual(result["trade_count"], 2)
+
+    def test_exit_reserve_survives_multiple_buys_and_near_total_loss(self):
+        market = lor.MarketData(["2026-01-05", "2026-01-06"], ["A", "B"],
+                                {"A": [100, 0.01], "B": [100, 0.01]}, "fixture")
+        sim = lor.CashPortfolioSimulator(market, 104, lor.BacktestConfig(slippage_bps=0))
+        sim.buy("A", 0, 52)
+        sim.buy("B", 0, 104)
+        self.assertAlmostEqual(sim.cash, 2)
+        sim.sell("A", 1)
+        sim.sell("B", 1)
+        self.assertAlmostEqual(sim.cash, 0.01)
+        self.assertEqual(sim.total_commission_usd, 4)
+        self.assertAlmostEqual(sim.total_realized_position_losses_usd, 103.99)
+        self.assertLessEqual(sim.max_single_position_loss_pct, 100)
 
     def test_invalid_config_rejected_before_schedule_construction(self):
         for args in (dict(test_window_days=0), dict(account_sizes=(float("nan"),)),

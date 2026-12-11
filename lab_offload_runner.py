@@ -143,7 +143,7 @@ class CashPortfolioSimulator:
         mid = self.market.prices[ticker][day_idx]
         exec_price = mid * (1.0 - self.slip_rate)
         gross = pos.shares * exec_price
-        fee = min(self.config.commission_per_trade_usd, gross)
+        fee = self.config.commission_per_trade_usd
         net = gross - fee
 
         self.cash += net
@@ -157,7 +157,7 @@ class CashPortfolioSimulator:
         pnl = net - entry_cost
         if pnl < 0:
             loss_usd = abs(pnl)
-            loss_pct = (loss_usd / entry_cost) * 100.0 if entry_cost > 0 else 0.0
+            loss_pct = (loss_usd / (entry_cost + fee)) * 100.0
             self.total_realized_position_losses_usd += loss_usd
             self.max_single_position_loss_pct = max(self.max_single_position_loss_pct, loss_pct)
             self.max_single_position_loss_usd = max(self.max_single_position_loss_usd, loss_usd)
@@ -167,23 +167,20 @@ class CashPortfolioSimulator:
         comm = self.config.commission_per_trade_usd
         if ticker in self.positions:
             raise ValueError("Duplicate position")
-        available = min(budget_usd, self.cash)
-        if available <= comm + 1e-6:
+        # Keep one exit fee per open position in cash even if its value goes to zero.
+        available = min(budget_usd, self.cash - len(self.positions) * comm)
+        if available <= 2 * comm + 1e-6:
             return
         mid = self.market.prices[ticker][day_idx]
         exec_price = mid * (1.0 + self.slip_rate)
-        investable = available - comm
+        investable = available - 2 * comm
         if investable <= 0 or exec_price <= 0:
             return
 
         shares = investable / exec_price
         cost = shares * exec_price + comm
-        if cost > self.cash:
-            shares = max(0.0, self.cash - comm) / exec_price
-            cost = shares * exec_price + comm
-        if shares <= 0 or cost > self.cash + 1e-9:
+        if shares <= 0 or cost + comm > available + 1e-9:
             return
-
         self.cash -= cost
         self.total_commission_usd += comm
         self.total_slippage_usd += shares * mid * self.slip_rate
@@ -217,14 +214,16 @@ class CashPortfolioSimulator:
         slot_usd = total_eq / len(targets)
         new_targets = [t for t in targets if t not in self.positions]
         for i, ticker in enumerate(new_targets):
-            self.buy(ticker, day_idx, min(slot_usd, self.cash / (len(new_targets) - i)))
+            free = self.cash - len(self.positions) * self.config.commission_per_trade_usd
+            self.buy(ticker, day_idx, min(slot_usd, free / (len(new_targets) - i)))
 
     def mark_to_market(self, day_idx: int, record_curve: bool) -> None:
         holdings = sum(p.shares * self.market.prices[t][day_idx] for t, p in self.positions.items())
         for ticker, pos in self.positions.items():
             basis = pos.shares * pos.entry_price + pos.entry_fee
             loss = basis - pos.shares * self.market.prices[ticker][day_idx]
-            self.max_single_position_loss_pct = max(self.max_single_position_loss_pct, loss / basis * 100)
+            allocated = basis + self.config.commission_per_trade_usd
+            self.max_single_position_loss_pct = max(self.max_single_position_loss_pct, loss / allocated * 100)
             self.max_single_position_loss_usd = max(self.max_single_position_loss_usd, loss)
         equity = self.cash + holdings
         if not self.positions:
