@@ -1,7 +1,7 @@
 """Deterministic hypothesis registry, finite trial budget, and point-in-time ablation evaluator."""
 
 from contextlib import closing
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from fractions import Fraction
 from hashlib import sha256
 from html import escape
@@ -128,14 +128,23 @@ def initialize(path):
 def create_campaign(path, *, campaign_id, max_trials, start_day, end_day,
                     alpha_budget="0.05", starting_cents=100_000, max_drawdown_bps=1500, as_of=None):
     """Create a campaign with a finite testing budget."""
+    if date.fromisoformat(start_day) >= date.fromisoformat(end_day):
+        raise ValueError("Invalid campaign date range")
     initialize(path)
     now = cohort.utc_timestamp(as_of or datetime.now(timezone.utc))
     with cohort.connect(path) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        db.execute(
-            "INSERT OR IGNORE INTO campaigns VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (campaign_id, now, max_trials, str(alpha_budget), start_day, end_day, starting_cents, max_drawdown_bps),
-        )
+        definition = (max_trials, str(alpha_budget), start_day, end_day, starting_cents, max_drawdown_bps)
+        existing = db.execute(
+            "SELECT max_trials, alpha_budget, start_day, end_day, starting_cents, max_drawdown_bps "
+            "FROM campaigns WHERE campaign_id=?", (campaign_id,),
+        ).fetchone()
+        if existing is not None:
+            if existing != definition:
+                raise ValueError("Conflicting campaign definition. Use the frozen parameters or a new campaign ID.")
+            return
+        db.execute("INSERT INTO campaigns VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                   (campaign_id, now, *definition))
 
 
 def register_trial(path, *, campaign_id, rule, data_sha256, as_of=None):
@@ -371,6 +380,12 @@ def seal_holdout(path, *, campaign_id, trial_key, tape_sha256, as_of=None):
             if existing[0] != trial_key or existing[1] != tape_sha256:
                 raise ValueError("Holdout already sealed with a different trial or tape")
             return existing[2]
+        trial = db.execute(
+            "SELECT status, evaluator_version FROM trials WHERE campaign_id=? AND trial_key=?",
+            (campaign_id, trial_key),
+        ).fetchone()
+        if not trial or trial[0] == "registered" or trial[1] != EVALUATOR_VERSION or not tape_sha256:
+            raise ValueError("Seal requires a tape and an evaluated trial from this campaign and evaluator")
         db.execute(
             "INSERT INTO holdout_receipts (campaign_id, trial_key, tape_sha256, sealed_utc, status) VALUES (?, ?, ?, ?, 'sealed')",
             (campaign_id, trial_key, tape_sha256, now),
@@ -382,26 +397,39 @@ def score_holdout(path, *, campaign_id, trial_key, tape_sha256, bars_by_symbol, 
                   actions_by_symbol, holdout_start, holdout_end, eligible_filings_fn=None,
                   eligible_signals_fn=None, as_of=None):
     """Score a previously sealed one-use holdout once and preserve results on replay."""
-    seal_holdout(path, campaign_id=campaign_id, trial_key=trial_key, tape_sha256=tape_sha256, as_of=as_of)
-    with cohort.connect(path) as db:
-        receipt = db.execute(
-            "SELECT status, holdout_metrics_json FROM holdout_receipts WHERE campaign_id=?",
-            (campaign_id,),
-        ).fetchone()
-        if receipt[0] == "scored" and receipt[1]:
-            return json.loads(receipt[1])
-        rule_json = db.execute("SELECT rule_json FROM trials WHERE trial_key=?", (trial_key,)).fetchone()[0]
-        starting_cents = db.execute(
-            "SELECT starting_cents FROM campaigns WHERE campaign_id=?", (campaign_id,)
-        ).fetchone()[0]
-
-    metrics = _simulate_window(
-        json.loads(rule_json), bars_by_symbol=bars_by_symbol, sessions=sessions,
-        actions_by_symbol=actions_by_symbol, start_day=holdout_start, end_day=holdout_end,
-        starting_cents=starting_cents, eligible_filings_fn=eligible_filings_fn,
-        eligible_signals_fn=eligible_signals_fn,
-    )
+    # Serialize the read, computation and write. A failed simulation rolls back
+    # to the sealed receipt, and a concurrent scorer can only read the winner.
     with cohort.connect(path) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            """SELECT h.status, h.holdout_metrics_json, t.rule_json, t.evaluator_version,
+                      c.starting_cents, c.end_day
+               FROM holdout_receipts h JOIN campaigns c USING (campaign_id)
+               JOIN trials t ON t.campaign_id=h.campaign_id AND t.trial_key=h.trial_key
+               WHERE h.campaign_id=? AND h.trial_key=? AND h.tape_sha256=?""",
+            (campaign_id, trial_key, tape_sha256),
+        ).fetchone()
+        if row is None:
+            raise ValueError("A matching sealed trial and tape are required before scoring")
+        status, cached, rule_json, version, starting_cents, dev_end = row
+        if not date.fromisoformat(dev_end) < date.fromisoformat(holdout_start) < date.fromisoformat(holdout_end):
+            raise ValueError("Holdout window must follow development and contain at least two days")
+        window = [holdout_start, holdout_end]
+        if status == "scored":
+            metrics = json.loads(cached)
+            # Older receipts did not store dates. Preserve them without recomputing.
+            if metrics.get("holdout_window", window) != window:
+                raise ValueError("Receipt already scored for a different window")
+            return metrics
+        if version != EVALUATOR_VERSION:
+            raise ValueError("Sealed trial requires its original evaluator")
+        metrics = _simulate_window(
+            json.loads(rule_json), bars_by_symbol=bars_by_symbol, sessions=sessions,
+            actions_by_symbol=actions_by_symbol, start_day=holdout_start, end_day=holdout_end,
+            starting_cents=starting_cents, eligible_filings_fn=eligible_filings_fn,
+            eligible_signals_fn=eligible_signals_fn,
+        )
+        metrics["holdout_window"] = window
         db.execute(
             """UPDATE holdout_receipts SET
                  status='scored', holdout_pnl_cents=?, holdout_bh_pnl_cents=?, holdout_metrics_json=?

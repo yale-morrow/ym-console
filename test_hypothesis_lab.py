@@ -41,6 +41,28 @@ def _build_tape(num_days=40):
 
 
 class HypothesisLabTests(unittest.TestCase):
+    def test_campaign_definition_is_immutable(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "lab.sqlite"
+            args = dict(campaign_id="frozen", max_trials=3, start_day="2026-08-03", end_day="2026-08-06")
+            lab.create_campaign(path, **args)
+            for change in (dict(max_trials=5), dict(end_day="2026-08-10"), dict(starting_cents=500)):
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, "campaign"):
+                    lab.create_campaign(path, **(args | change))
+
+    def test_seal_requires_matching_evaluated_trial(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "lab.sqlite"
+            for name in ("alpha", "beta"):
+                lab.create_campaign(path, campaign_id=name, max_trials=1,
+                                    start_day="2026-08-03", end_day="2026-08-06")
+            rule = dict(kind="momentum", symbols=["SPY"], lookback=2,
+                        hypothesis="Positive trend", falsifier="Trails cash")
+            key, _ = lab.register_trial(path, campaign_id="alpha", rule=rule, data_sha256="dev")
+            for name in ("alpha", "beta"):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    lab.seal_holdout(path, campaign_id=name, trial_key=key, tape_sha256="hold")
+
     def test_rule_validation_rejects_leverage_and_missing_falsifier(self):
         with self.assertRaises(ValueError):
             lab.validate_rule({
@@ -131,6 +153,13 @@ class HypothesisLabTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 lab.seal_holdout(lab_db, campaign_id="camp-1", trial_key=k1, tape_sha256="tape-tampered")
 
+            for start, end in ((dev_end, hold_end), (hold_end, hold_start)):
+                with self.assertRaisesRegex(ValueError, "window"):
+                    lab.score_holdout(
+                        lab_db, campaign_id="camp-1", trial_key=k1, tape_sha256="tape-1",
+                        bars_by_symbol=bars, sessions=sessions, actions_by_symbol={},
+                        holdout_start=start, holdout_end=end,
+                    )
             hold_metrics = lab.score_holdout(
                 lab_db, campaign_id="camp-1", trial_key=k1, tape_sha256="tape-1",
                 bars_by_symbol=bars, sessions=sessions, actions_by_symbol={},
@@ -143,6 +172,12 @@ class HypothesisLabTests(unittest.TestCase):
                 holdout_start=hold_start, holdout_end=hold_end,
             )
             self.assertEqual(hold_metrics, hold_replay)
+            with self.assertRaisesRegex(ValueError, "window"):
+                lab.score_holdout(
+                    lab_db, campaign_id="camp-1", trial_key=k1, tape_sha256="tape-1",
+                    bars_by_symbol=bars, sessions=sessions, actions_by_symbol={},
+                    holdout_start=days[31], holdout_end=hold_end,
+                )
 
             # 5. /lab and /summary routes serve HTML & unified JSON summary
             server = HTTPServer(("127.0.0.1", 0), paper.make_handler(paper_db))
