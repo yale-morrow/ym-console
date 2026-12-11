@@ -299,7 +299,10 @@ def parse_actions(pages):
                         raise ValueError("Invalid SPY dividend")
                 else:
                     payment = None
-                    kind, amount = "split", Fraction(item["new_rate"]) / Fraction(item["old_rate"])
+                    new_rate, old_rate = Fraction(item["new_rate"]), Fraction(item["old_rate"])
+                    if new_rate <= 0 or old_rate <= 0:
+                        raise ValueError("Invalid SPY split rates")
+                    kind, amount = "split", new_rate / old_rate
                 identity = item["id"]
                 event = (identity, kind, effective, str(amount), payment)
                 if amount <= 0 or events.get(identity, event) != event:

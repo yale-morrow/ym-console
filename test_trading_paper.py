@@ -40,6 +40,14 @@ class ForwardTimingTests(TestCase):
 
 
 class ScheduledIntegrationTests(TestCase):
+    def test_split_rates_must_be_individually_positive(self):
+        for new, old in ((-2, -1), (2, 0), (0, 1)):
+            with self.subTest(new=new, old=old), self.assertRaisesRegex(ValueError, "split"):
+                paper.parse_actions([{"corporate_actions": {"reverse_splits": [{
+                    "id": "bad", "ex_date": "2026-09-01", "symbol": "SPY",
+                    "new_rate": new, "old_rate": old,
+                }]}}])
+
     def invoke(self, path, stamp):
         subprocess.run([sys.executable, "-B", paper.__file__, "scheduled", str(path),
                         "--fixture-clock", stamp], check=True, capture_output=True)
