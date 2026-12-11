@@ -24,10 +24,13 @@ def _parse_iso(value):
 
 
 def _age_hours(stamp_str, as_of):
-    stamp = _parse_iso(stamp_str)
-    if stamp is None:
+    try:
+        stamp = _parse_iso(stamp_str)
+    except (ValueError, TypeError, OverflowError):
         return None
-    return max(0.0, (as_of - stamp).total_seconds() / 3600.0)
+    if stamp is None or stamp > as_of:
+        return None
+    return (as_of - stamp).total_seconds() / 3600.0
 
 
 def _add_alert(alerts, level, component, code, message):
@@ -37,6 +40,26 @@ def _add_alert(alerts, level, component, code, message):
         "code": code,
         "message": message,
     })
+
+
+def _summarize_run(row, alerts, as_of, max_age):
+    run_id, source, recorded, status, data_day, payload_raw = row
+    payload = json.loads(payload_raw)
+    age_h = _age_hours(recorded, as_of)
+    if status != "success":
+        _add_alert(alerts, "FAIL", "paper", "blocked_run",
+                   f"Latest run {run_id} ({source}) status={status}: {payload.get('error', 'unknown error')}")
+    elif age_h is None:
+        _add_alert(alerts, "DEGRADED", "paper", "invalid_run_timestamp",
+                   f"Latest run {run_id} has a missing, invalid or future timestamp")
+    elif age_h > max_age:
+        _add_alert(alerts, "DEGRADED", "paper", "stale_run",
+                   f"Latest run {run_id} is {age_h:.1f}h old (limit {max_age}h)")
+    return {
+        "id": run_id, "source": source, "recorded": recorded, "status": status,
+        "data_day": data_day, "age_hours": round(age_h, 2) if age_h is not None else None,
+        "error": payload.get("error"),
+    }
 
 
 def _inspect_paper(paper_db, alerts, as_of, max_paper_age_hours):
@@ -57,32 +80,24 @@ def _inspect_paper(paper_db, alerts, as_of, max_paper_age_hours):
         latest = db.execute(
             "SELECT id, source, recorded, status, data_day, payload FROM runs ORDER BY recorded DESC LIMIT 1"
         ).fetchone()
+        summary["latest_forward_run"] = None
         if latest is None:
             _add_alert(alerts, "DEGRADED", "paper", "no_runs", "No runs recorded in paper database")
             summary["latest_run"] = None
         else:
-            run_id, source, recorded, status, data_day, payload_raw = latest
-            payload = json.loads(payload_raw)
-            age_h = _age_hours(recorded, as_of)
-            summary["latest_run"] = {
-                "id": run_id,
-                "source": source,
-                "recorded": recorded,
-                "status": status,
-                "data_day": data_day,
-                "age_hours": round(age_h, 2) if age_h is not None else None,
-                "error": payload.get("error"),
-            }
-            if status != "success":
-                _add_alert(
-                    alerts, "FAIL", "paper", "blocked_run",
-                    f"Latest run {run_id} ({source}) status={status}: {payload.get('error', 'unknown error')}",
-                )
-            elif age_h is not None and age_h > max_paper_age_hours:
-                _add_alert(
-                    alerts, "DEGRADED", "paper", "stale_run",
-                    f"Latest run {run_id} is {age_h:.1f}h old (limit {max_paper_age_hours}h)",
-                )
+            summary["latest_run"] = _summarize_run(latest, alerts, as_of, max_paper_age_hours)
+            if summary["latest_run"]["source"] == "forward-iex":
+                summary["latest_forward_run"] = summary["latest_run"]
+            else:
+                # A fixture or research replay cannot establish forward job health.
+                latest_forward = db.execute(
+                    "SELECT id, source, recorded, status, data_day, payload FROM runs "
+                    "WHERE source='forward-iex' ORDER BY recorded DESC LIMIT 1"
+                ).fetchone()
+                if latest_forward:
+                    summary["latest_forward_run"] = _summarize_run(
+                        latest_forward, alerts, as_of, max_paper_age_hours
+                    )
 
         fwd = db.execute(
             "SELECT id, source, recorded, data_day, payload FROM runs "
@@ -90,6 +105,7 @@ def _inspect_paper(paper_db, alerts, as_of, max_paper_age_hours):
         ).fetchone()
         if fwd:
             fwd_id, _, fwd_rec, fwd_day, fwd_raw = fwd
+            age_h = _age_hours(fwd_rec, as_of)
             fwd_data = json.loads(fwd_raw)
             skips = fwd_data.get("skips") or []
             if skips:
@@ -117,6 +133,7 @@ def _inspect_paper(paper_db, alerts, as_of, max_paper_age_hours):
             summary["forward_iex"] = {
                 "id": fwd_id,
                 "recorded": fwd_rec,
+                "age_hours": round(age_h, 2) if age_h is not None else None,
                 "data_day": fwd_day,
                 "fills_count": len(fwd_data.get("fills", [])),
                 "recent_fills": (fwd_data.get("fills") or [])[-10:],

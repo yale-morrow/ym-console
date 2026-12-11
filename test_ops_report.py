@@ -68,6 +68,38 @@ def _seed_paper(path, now, *, status="success", skips=(), confirm=True):
 
 
 class OpsReportTests(unittest.TestCase):
+    def test_fixture_does_not_mask_stale_or_blocked_forward_job(self):
+        now = datetime(2026, 12, 11, 20, tzinfo=timezone.utc)
+        for status, code, level in [("success", "stale_run", "DEGRADED"), ("blocked", "blocked_run", "FAIL")]:
+            with self.subTest(status=status), TemporaryDirectory() as tmp:
+                paper_db = Path(tmp) / "paper.sqlite"
+                _seed_paper(paper_db, now - timedelta(days=5), status=status)
+                _seed_research(Path(tmp) / "research.sqlite", now)
+                with closing(paper.connect(paper_db)) as db, db:
+                    db.execute("INSERT INTO runs VALUES ('fixture/1', 'fixture', ?, 'success', NULL, '{}')",
+                               (now.isoformat(),))
+                report = ops_report.collect_report(paper_db, as_of=now)
+                self.assertEqual(report["status"], level)
+                self.assertEqual([a["code"] for a in report["alerts"]], [code])
+                self.assertEqual(report["paper"]["latest_run"]["source"], "fixture")
+                self.assertEqual(report["paper"]["latest_forward_run"]["status"], status)
+                self.assertEqual(report["paper"]["latest_forward_run"]["age_hours"], 121.0)
+
+    def test_invalid_paper_clock_cannot_appear_fresh(self):
+        now = datetime(2026, 12, 11, 20, tzinfo=timezone.utc)
+        for stamp in ["bad-date", "", (now + timedelta(hours=1)).isoformat()]:
+            with self.subTest(stamp=stamp), TemporaryDirectory() as tmp:
+                paper_db = Path(tmp) / "paper.sqlite"
+                _seed_paper(paper_db, now)
+                _seed_research(Path(tmp) / "research.sqlite", now)
+                with closing(paper.connect(paper_db)) as db, db:
+                    db.execute("UPDATE runs SET recorded=?", (stamp,))
+                report = ops_report.collect_report(paper_db, as_of=now)
+                self.assertEqual(report["status"], "DEGRADED")
+                self.assertIsNone(report["paper"]["latest_run"]["age_hours"])
+                self.assertIsNone(report["paper"]["forward_iex"]["age_hours"])
+                self.assertEqual([a["code"] for a in report["alerts"]], ["invalid_run_timestamp"])
+
     def test_eod_comparisons_preserve_zero_equity(self):
         report = {"paper": {"forward_iex": {"equity": [
             {"portfolio": "strategy", "equity_cents": 0},
