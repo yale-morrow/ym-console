@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 import paper_cohort as cohort
 
-EVALUATOR_VERSION = "lab-v1"
+EVALUATOR_VERSION = "lab-v2"
 ALLOWED_KINDS = ("momentum", "sma_cross", "edgar_momentum", "ai_momentum")
 
 
@@ -212,7 +212,9 @@ def _rule_targets(rule, bars_by_symbol, actions_by_symbol, as_of_day, *, eligibl
         return {sym: str(weight)} if window[-1] * len(window) > sum(window) else {}
 
     targets = cohort.momentum_63_signal(sub_bars, actions_by_symbol, as_of_day, lookback=lookback, weight=weight)
-    if kind == "edgar_momentum" and targets and eligible_filings_fn is not None and decision_dt is not None:
+    if kind == "edgar_momentum" and targets:
+        if eligible_filings_fn is None or decision_dt is None:
+            return {}
         winner = next(iter(targets))
         filings = eligible_filings_fn(winner, decision_dt)
         cutoff_day = (decision_dt.date() - timedelta(days=rule["edgar_window_days"])).isoformat()
@@ -220,7 +222,9 @@ def _rule_targets(rule, bars_by_symbol, actions_by_symbol, as_of_day, *, eligibl
         # Require a recent point-in-time filing confirmation when using the EDGAR ablation arm.
         if not recent_forms:
             return {}
-    if kind == "ai_momentum" and targets and eligible_signals_fn is not None and decision_dt is not None:
+    if kind == "ai_momentum" and targets:
+        if eligible_signals_fn is None or decision_dt is None:
+            return {}
         winner = next(iter(targets))
         sigs = eligible_signals_fn(
             winner, decision_dt,
@@ -235,14 +239,20 @@ def _rule_targets(rule, bars_by_symbol, actions_by_symbol, as_of_day, *, eligibl
 
 
 def _simulate_window(rule, *, bars_by_symbol, sessions, actions_by_symbol, start_day, end_day,
-                     starting_cents, eligible_filings_fn=None, eligible_signals_fn=None):
+                     starting_cents, eligible_filings_fn=None, eligible_signals_fn=None, include_paths=False):
     """Replay a rule alongside matched buy_hold and cash arms over [start_day, end_day]."""
     symbols = rule["symbols"]
-    bar_maps = {sym: {row[0]: row for row in bars_by_symbol[sym]} for sym in symbols}
-    eval_days = sorted(
-        day for day in sessions
-        if start_day <= day <= end_day and all(day in bar_maps[sym] for sym in symbols)
-    )
+    eval_days = sorted(day for day in sessions if start_day <= day <= end_day)
+    bar_maps = {}
+    for sym in symbols:
+        rows = bars_by_symbol.get(sym, ())
+        by_date = {row[0]: row for row in rows}
+        if len(by_date) != len(rows) or list(by_date) != sorted(by_date):
+            raise ValueError(f"Duplicate or disordered bars for {sym}")
+        missing = next((day for day in eval_days if day not in by_date), None)
+        if missing:
+            raise ValueError(f"Missing bar for {sym} on {missing}")
+        bar_maps[sym] = by_date
     if len(eval_days) < 2:
         raise ValueError("Evaluation window needs at least 2 common trading sessions")
 
@@ -252,34 +262,26 @@ def _simulate_window(rule, *, bars_by_symbol, sessions, actions_by_symbol, start
         cohort.initialize(sim_db, cohort="sim", arms=arms, starting_cents=starting_cents)
 
         prev_week = None
-        last_targets = {}
         navs = {arm: [] for arm in arms}
         for idx, day in enumerate(eval_days):
-            opens_dt, _ = sessions[day]
+            # No instruction means hold existing units. An explicit {} sells to cash.
+            orders_today = {}
             if idx > 0:
                 prev_day = eval_days[idx - 1]
-                iso_week = datetime.fromisoformat(day).isocalendar()[:2]
-                should_rebalance = rule["rebalance"] == "daily" or iso_week != prev_week
-                if should_rebalance:
+                prev_close = sessions[prev_day][1]
+                if prev_close >= sessions[day][0]:
+                    raise ValueError("Decision must precede execution")
+                if idx == 1:
+                    orders_today["buy_hold"] = {symbols[0]: rule["weight"]}
+                iso_week = date.fromisoformat(day).isocalendar()[:2]
+                if rule["rebalance"] == "daily" or iso_week != prev_week:
                     prev_week = iso_week
-                    _, prev_close_dt = sessions[prev_day]
-                    targets = _rule_targets(
+                    orders_today["challenger"] = _rule_targets(
                         rule, bars_by_symbol, actions_by_symbol, prev_day,
                         eligible_filings_fn=eligible_filings_fn,
                         eligible_signals_fn=eligible_signals_fn,
-                        decision_dt=prev_close_dt,
+                        decision_dt=prev_close,
                     )
-                    last_targets = targets
-                else:
-                    targets = last_targets
-                bh_targets = {symbols[0]: rule["weight"]}
-                with cohort.connect(sim_db) as db:
-                    for arm, tgt in (("challenger", targets), ("buy_hold", bh_targets), ("cash", {})):
-                        cohort.submit_intent(
-                            db, cohort="sim", arm=arm, session=day,
-                            market_open=opens_dt, targets=tgt,
-                            now=lambda dt=opens_dt: dt - timedelta(minutes=5),
-                        )
 
             open_prices = {sym: bar_maps[sym][day][1] for sym in symbols}
             close_prices = {sym: bar_maps[sym][day][2] for sym in symbols}
@@ -287,6 +289,7 @@ def _simulate_window(rule, *, bars_by_symbol, sessions, actions_by_symbol, start
                 nav = cohort.process_session(
                     sim_db, cohort="sim", arm=arm, session=day,
                     open_prices=open_prices, close_prices=close_prices,
+                    replay_targets=orders_today.get(arm),
                     actions_by_symbol=actions_by_symbol,
                     bps_per_side=rule["bps_per_side"],
                     per_share_cents=rule["per_share_cents"],
@@ -305,6 +308,11 @@ def _simulate_window(rule, *, bars_by_symbol, sessions, actions_by_symbol, start
     bh_pnl = navs["buy_hold"][-1] - starting_cents
     cash_pnl = navs["cash"][-1] - starting_cents
     return {
+        **({"nav_paths": navs, "dates": eval_days} if include_paths else {}),
+        "confirmation_source_missing": (
+            (rule["kind"] == "ai_momentum" and eligible_signals_fn is None)
+            or (rule["kind"] == "edgar_momentum" and eligible_filings_fn is None)
+        ),
         "sessions": len(eval_days),
         "net_pnl_cents": net_pnl,
         "buy_hold_pnl_cents": bh_pnl,
@@ -480,7 +488,7 @@ def render_lab_html(path):
 
 
 def run_baseline_campaign(lab_db, *, bars_by_symbol, sessions, actions_by_symbol, data_sha256,
-                          start_day, end_day, research_db=None, campaign_id="sip-baseline-2026q4"):
+                          start_day, end_day, research_db=None, campaign_id="sip-baseline-2026q4-v2"):
     """Run a reproducible multi-rule baseline & ablation campaign on delayed bars."""
     create_campaign(
         lab_db, campaign_id=campaign_id, max_trials=6,
@@ -560,7 +568,7 @@ def _research_callbacks(research_db):
 
 def run_ai_ablation_campaign(lab_db, *, bars_by_symbol, sessions, actions_by_symbol, data_sha256,
                              start_day, end_day, research_db, symbols,
-                             campaign_id="ai-edgar-ablation-2026q4"):
+                             campaign_id="ai-edgar-ablation-2026q4-v2"):
     """Compare price-only, EDGAR-gated, and AI-signal-gated momentum on identical single-stock dates."""
     create_campaign(
         lab_db, campaign_id=campaign_id, max_trials=6,

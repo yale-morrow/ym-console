@@ -41,6 +41,42 @@ def _build_tape(num_days=40):
 
 
 class HypothesisLabTests(unittest.TestCase):
+    def test_weekly_and_passive_sleeves_do_not_trade_daily(self):
+        days, sessions, bars = _build_tape(5)
+        bars["SPY"] = [(d, str(price), str(price)) for d, price in zip(days, (50, 60, 100, 200, 300))]
+        rule = lab.validate_rule(dict(kind="sma_cross", symbols=["SPY"], lookback=2,
+                                      hypothesis="Price above average", falsifier="Trails cash",
+                                      weight="1/2", rebalance="weekly", bps_per_side=0))
+        metrics = lab._simulate_window(
+            rule, bars_by_symbol=bars, sessions=sessions, actions_by_symbol={},
+            start_day=days[1], end_day=days[-1], starting_cents=100_000,
+        )
+        # Five shares purchased at $100 and held to $300. No interim trims.
+        self.assertEqual(metrics["net_pnl_cents"], 100_000)
+        self.assertEqual(metrics["buy_hold_pnl_cents"], 100_000)
+        self.assertEqual(metrics["turnover_orders"], 1)
+
+    def test_no_unconfirmed_entries(self):
+        days, sessions, bars = _build_tape(5)
+        for kind in ("ai_momentum", "edgar_momentum"):
+            rule = lab.validate_rule(dict(kind=kind, symbols=["IWM"], lookback=2,
+                                          hypothesis="Positive trend", falsifier="Trails cash"))
+            with self.subTest(kind=kind):
+                self.assertEqual(lab._rule_targets(rule, bars, {}, days[-1],
+                                                   decision_dt=sessions[days[-1]][1]), {})
+
+    def test_incomplete_or_disordered_tape_is_rejected(self):
+        days, sessions, bars = _build_tape(5)
+        rule = lab.validate_rule(dict(kind="momentum", symbols=["SPY"], lookback=2,
+                                      hypothesis="Positive trend", falsifier="Trails cash"))
+        rows = bars["SPY"]
+        for bad in (rows[:2] + rows[3:], rows + rows[-1:], rows[::-1]):
+            with self.subTest(length=len(bad)), self.assertRaises(ValueError):
+                lab._simulate_window(
+                    rule, bars_by_symbol={"SPY": bad}, sessions=sessions, actions_by_symbol={},
+                    start_day=days[0], end_day=days[-1], starting_cents=100_000,
+                )
+
     def test_campaign_definition_is_immutable(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "lab.sqlite"
