@@ -520,9 +520,11 @@ class MorningBriefingService:
         self.store = store
         self.ttl_seconds = ttl_seconds
 
-    def get_briefing(self, report, console_state, *, force=False, now=None, opener=None, read_only=False):
+    def get_briefing(self, report, console_state, *, force=False, now=None, opener=None, read_only=False, inbox=None):
         cur = now or _utc_now()
         jobs = jarvis.read_job_receipts(self.store.db_path.parent)
+        snapshot = inbox or self.store.get_inbox_jarvis_snapshot(cur)
+        console_state = {**(console_state or {}), "inbox": snapshot}
         items = jarvis.collect_attention_items(report, console_state, now=cur, jobs=jobs)
         triage = jarvis.apply_jarvis_triage(items)
         cache = (console_state or {}).get("external") or {}

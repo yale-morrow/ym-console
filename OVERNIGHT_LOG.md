@@ -6,7 +6,7 @@
 
 - 2026-12-08 22:48 Pacific · SQLite backup retention · Preserve unrelated directories and invalid dates by pruning only canonical ISO-dated backup directories past the cutoff. Both Python 3.12 suites passed on rerun (79 tests). The first run hit a Windows loopback abort in the heartbeat test. Commit `b703112`.
 
-- 2026-12-08 22:52 Pacific · Pageclip and Zyte · A cache write error discarded successful live fetches. The shared cache now logs filesystem write failures and both connectors return live data. Both Python 3.12 suites passed (81 tests). Commit `c5f420e`.
+- 2026-12-08 22:52 Pacific · Legacy inbox and Zyte · A cache write error discarded successful live fetches. The shared cache now logs filesystem write failures and both connectors return live data. Both Python 3.12 suites passed (81 tests). Commit `c5f420e`.
 
 - 2026-12-08 22:53 Pacific · Focus and fleet sync · Read methods replaced the caller's SQLite row factory. Configure each read cursor locally. Both Python 3.12 suites passed (82 tests). Commit `86eacb1`.
 

@@ -2,7 +2,7 @@
 
 from contextlib import closing
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import re
@@ -356,6 +356,7 @@ class TileStore:
 
     def __init__(self, db_path):
         self.db_path = Path(db_path)
+        self._inbox_ready = False
 
     def _connect(self, readonly=False):
         if readonly:
@@ -368,6 +369,10 @@ class TileStore:
 
     def initialize(self):
         """Create schema if needed and seed default OS pages and tiles idempotently."""
+        self._initialize_schema()
+        self._inbox_ready = True
+
+    def _initialize_schema(self):
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as db, db:
             db.executescript("""
@@ -418,6 +423,18 @@ class TileStore:
                     fetched_utc TEXT NOT NULL DEFAULT '',
                     source TEXT NOT NULL DEFAULT 'yahoo',
                     error TEXT NOT NULL DEFAULT ''
+                );
+                CREATE TABLE IF NOT EXISTS inbox_items (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL DEFAULT '',
+                    body TEXT NOT NULL CHECK(length(trim(body)) > 0),
+                    source TEXT NOT NULL DEFAULT 'console',
+                    status TEXT NOT NULL DEFAULT 'new'
+                        CHECK(status IN ('new','read','snoozed','done','archived')),
+                    snoozed_until TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    resolved_at TEXT
                 );
                 CREATE TABLE IF NOT EXISTS external_cache (
                     source_id TEXT PRIMARY KEY,
@@ -1186,6 +1203,79 @@ class TileStore:
         except (sqlite3.Error, OSError):
             return {}
         return state
+
+    INBOX_STATUSES = ("new", "read", "snoozed", "done", "archived")
+
+    @staticmethod
+    def _inbox_result(db, item_id):
+        row = db.execute("SELECT * FROM inbox_items WHERE id=?", (item_id,)).fetchone()
+        if not row:
+            raise LookupError("Inbox item not found")
+        db.execute("DELETE FROM external_cache WHERE source_id='morning_briefing'")
+        return dict(row)
+
+    def create_inbox_item(self, body, title="", source="console"):
+        if not all(isinstance(v, str) for v in (body, title, source)) or not body.strip():
+            raise ValueError("A nonempty body and text fields are required")
+        if not self._inbox_ready:
+            self.initialize()
+        stamp = _utc_now_iso()
+        with closing(self._connect()) as db, db:
+            cursor = db.execute("""
+                INSERT INTO inbox_items(body,title,source,created_at,updated_at) VALUES(?,?,?,?,?)
+            """, (body.strip(), title.strip(), source.strip() or "console", stamp, stamp))
+            return self._inbox_result(db, cursor.lastrowid)
+
+    def list_inbox_items(self, status=None, include_archived=False, limit=50):
+        if status is not None and status not in self.INBOX_STATUSES:
+            raise ValueError("Invalid inbox status")
+        if not self._inbox_ready:
+            self.initialize()
+        with closing(self._connect(readonly=True)) as db:
+            rows = db.execute("""
+                SELECT * FROM inbox_items
+                WHERE status=? OR (? IS NULL AND (? OR status NOT IN ('archived','done')))
+                ORDER BY (status='new' OR (status='snoozed' AND snoozed_until<=?)) DESC,
+                         id DESC LIMIT ?
+            """, (status, status, include_archived, datetime.now(timezone.utc).isoformat(timespec="microseconds"),
+                  max(0, int(limit))))
+            return [dict(row) for row in rows]
+
+    def update_inbox_item_status(self, item_id, status, snoozed_until=None):
+        if status not in self.INBOX_STATUSES:
+            raise ValueError("Invalid inbox status")
+        until = None
+        if status == "snoozed":
+            if snoozed_until is None:
+                deadline = datetime.now(timezone.utc) + timedelta(hours=1)
+            else:
+                deadline = datetime.fromisoformat(str(snoozed_until))
+                if deadline.tzinfo is None:
+                    raise ValueError("Snooze requires a timezone")
+            until = deadline.astimezone(timezone.utc).isoformat(timespec="microseconds")
+        if not self._inbox_ready:
+            self.initialize()
+        stamp = _utc_now_iso()
+        resolved = stamp if status in ("done", "archived") else None
+        with closing(self._connect()) as db, db:
+            db.execute("""
+                UPDATE inbox_items SET status=?, snoozed_until=?, updated_at=?, resolved_at=? WHERE id=?
+            """, (status, until, stamp, resolved, item_id))
+            return self._inbox_result(db, item_id)
+
+    def get_inbox_jarvis_snapshot(self, now=None):
+        if not self._inbox_ready:
+            self.initialize()
+        stamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="microseconds")
+        with closing(self._connect(readonly=True)) as db, db:
+            db.execute("BEGIN")
+            counts = dict.fromkeys(self.INBOX_STATUSES, 0)
+            counts.update(db.execute("SELECT status,count(*) FROM inbox_items GROUP BY status"))
+            items = db.execute("""
+                SELECT * FROM inbox_items WHERE status='new' OR
+                    (status='snoozed' AND snoozed_until<=?) ORDER BY id DESC
+            """, (stamp,))
+            return {"counts": counts, "items": [dict(row) for row in items]}
 
     def get_external_cache(self):
         try:

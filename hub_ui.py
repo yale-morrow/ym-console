@@ -133,7 +133,14 @@ class VignelliTheme:
   .wl-del{appearance:none;border:0;background:transparent;color:var(--dim);cursor:pointer;font:11px/1 'JetBrains Mono',monospace;padding:0 3px}
   .wl-del:hover{color:var(--red)}
 
-  .quick-inbox{min-height:0;overflow:auto;overflow-wrap:anywhere;font-size:10.5px}
+  [data-tile-id="os-notes"] .tile-metric{display:none}
+  .quick-inbox form{display:flex;gap:5px;margin:5px 0}
+  .quick-inbox input{min-width:0;flex:1;background:var(--bg);border:1px solid var(--rule-hard);color:var(--ink);padding:5px}
+  .quick-inbox article{border-top:1px solid var(--rule-hard);padding:6px 0;white-space:pre-wrap}
+  .quick-inbox small{display:block;color:var(--dim);margin:4px 0}
+  .quick-inbox b{color:var(--amber);background:var(--bg);padding:2px}
+  .quick-inbox button{margin:2px}
+  .quick-inbox{flex:1;cursor:auto;min-height:0;overflow:auto;overflow-wrap:anywhere;font-size:10.5px}
   .tile-desc{font-size:10.5px;color:var(--dim);line-height:1.3;margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .tile-foot{display:flex;flex-shrink:0;justify-content:space-between;align-items:center;gap:8px;font-size:9.5px;color:var(--dim)}
   .tile-foot span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1937,6 +1944,12 @@ class TileGridController {{
     }});
 
     this.gridEl.addEventListener("submit", async e => {{
+      if (e.target.closest(".quick-inbox")) {{
+        e.preventDefault();
+        const body = e.target.querySelector("input").value.trim();
+        if (body) this.writeInbox(e.target.querySelector("button"), {{body}});
+        return;
+      }}
       const ghForm = e.target.closest("#gh-sync-form");
       if (ghForm) {{
         e.preventDefault();
@@ -1994,6 +2007,11 @@ class TileGridController {{
     }});
 
     this.gridEl.addEventListener("click", async e => {{
+      if (e.target.closest(".quick-inbox")) {{
+        const button = e.target.closest("[data-status]");
+        if (button) this.writeInbox(button, {{status:button.dataset.status}}, button.dataset.id);
+        return;
+      }}
       if (e.target.closest("#wl-add-form") || e.target.closest("#gh-sync-form")) {{
         e.stopPropagation();
         return;
@@ -2043,6 +2061,46 @@ class TileGridController {{
       else if (tile.kind === "external_link" && tile.target_page) window.open(tile.target_page, "_blank");
       else this.modal.open(tile);
     }});
+  }}
+
+  async loadInbox() {{
+    const panel = this.gridEl.querySelector(".quick-inbox");
+    if (!panel) return;
+    const list = panel.querySelector('[role="status"]');
+    const version = this.inboxVersion = (this.inboxVersion || 0) + 1;
+    try {{
+      const response = await fetch("/api/inbox", {{cache:"no-store"}});
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw Error();
+      if (version !== this.inboxVersion) return;
+      const esc = Formatters.esc;
+      list.innerHTML = data.items.map(row => {{
+        const actions = [["read","Mark Read"],["done","Done"],["snoozed","Snooze 1h"],["archived","Archive"]];
+        const controls = actions.filter(([status]) => status !== row.status || status === "snoozed")
+          .map(([status,label]) => `<button type="button" class="tile-mini-btn" data-status="${{status}}" data-id="${{row.id}}">${{label}}</button>`).join("");
+        return `<article>${{row.title ? "<strong>"+esc(row.title)+"</strong><br>" : ""}}${{esc(row.body)}}<small><b>${{esc(row.source)}}</b> &middot; ${{esc(row.status)}} &middot; ${{new Date(row.created_at).toLocaleString()}}</small>${{controls}}</article>`;
+      }}).join("") || "Inbox clear";
+    }} catch {{
+      if (version === this.inboxVersion) list.textContent = "Inbox unavailable";
+    }}
+  }}
+
+  async writeInbox(button, payload, id = null) {{
+    button.disabled = true;
+    try {{
+      const response = await fetch("/api/inbox" + (id ? "/" + id : ""), {{
+        method:id ? "PATCH" : "POST", headers:{{"Content-Type":"application/json"}},
+        body:JSON.stringify(payload)
+      }});
+      if (!response.ok) throw Error();
+      if (!id) button.form.reset();
+      this.onInboxChange();
+      await this.loadInbox();
+    }} catch {{
+      button.textContent = "Retry";
+    }} finally {{
+      button.disabled = false;
+    }}
   }}
 
   _liveOverlay(tile) {{
@@ -2353,15 +2411,9 @@ class TileGridController {{
 
     const description = `<p class="tile-desc">${{Formatters.esc(tile.detail_text || "No description.")}}</p>`;
     if (tile.tile_id === "os-notes") {{
-      const feed = this.external.pageclip || {{}};
-      const labels = {{pageclip_live:"Live", cache:"Cached", stale_cache:"Stale cache",
-                       offline_fallback:"Offline", unconfigured:"Unconfigured"}};
-      const rows = (feed.items || []).slice(0, 5).map(item => ({{
-        left: item.note, right: item.created_utc ? Formatters.time(item.created_utc) : "Undated"
-      }}));
-      return `<section class="quick-inbox">${{description}}<strong>Quick Inbox</strong> &middot; ` +
-        `${{labels[feed.source] || "Pending"}} &middot; ${{Number(feed.count || 0)}}` +
-        this._renderMiniRows(rows) + "</section>";
+      return `<section class="quick-inbox"><strong>Quick Inbox</strong>
+        <form><input aria-label="New inbox note" placeholder="Capture a note" required><button class="tile-mini-btn">Add</button></form>
+        <div role="status">Loading...</div>${{description}}</section>`;
     }}
     return description;
   }}
@@ -2386,6 +2438,9 @@ class TileGridController {{
       ? this.tiles.filter(t => t.category === this.activeCat)
       : this.tiles;
 
+    const draft = this.gridEl.querySelector(".quick-inbox input");
+    const editing = draft && document.activeElement === draft;
+    if (draft) this.inboxDraft = draft.value;
     this.gridEl.innerHTML = visible.map(t => {{
       const live = this._liveOverlay(t);
       const span = (t.config && t.config.span) || DEFAULT_SPANS[t.tile_id] || "1x1";
@@ -2417,6 +2472,12 @@ class TileGridController {{
         </article>`;
     }}).join("");
 
+    const input = this.gridEl.querySelector(".quick-inbox input");
+    if (input) {{
+      input.value = this.inboxDraft || "";
+      if (editing) input.focus({{preventScroll:true}});
+    }}
+    this.loadInbox();
     const heroSvg = document.getElementById("home-hero-svg");
     if (heroSvg) {{
       const hist = (((this.report || {{}}).paper || {{}}).forward_iex || {{}}).equity_history || [];
@@ -4268,6 +4329,7 @@ class ConsoleApp {{
       this.consoleState = newState;
       this.hydrate();
     }});
+    this.grid.onInboxChange = () => this.refreshBriefing(false);
     this.fitDash = new FitDashboardController(() => this.consoleState, newState => {{
       this.consoleState = newState;
       this.hydrate();
@@ -4737,7 +4799,7 @@ class ConsoleApp {{
     const cloud = this.consoleState.cloud_stack || {{}};
     document.getElementById("t4-cloud-stack").innerHTML = [
       ["azure_blob", "Azure Blob Backup"], ["honeybadger", "Honeybadger Watchdog"],
-      ["doppler", "Doppler Vault"], ["zyte", "Zyte Spider"], ["pageclip", "Pageclip Inbox"],
+      ["doppler", "Doppler Vault"], ["zyte", "Zyte Spider"],
     ].map(([key, label]) => {{
       const configured = cloud[key] === true;
       return `<li>${{label}} <span class="tile-badge mono ${{configured ? "live" : "standby"}}">${{configured ? "Configured" : "Standby"}}</span></li>`;
@@ -4856,7 +4918,8 @@ class ConsoleApp {{
   async refreshBriefing(force = false) {{
     const body = document.getElementById("home-brief-body");
     const head = document.getElementById("home-brief-headline");
-    if (!body || !head || this.briefPending) return;
+    if (!body || !head) return;
+    if (this.briefPending) {{ this.briefQueued = true; return; }}
     this.briefPending = true;
     try {{
       const resp = await fetch("/api/briefing/jarvis" + (force ? "?force=1" : ""), {{cache:"no-store"}});
@@ -4864,7 +4927,7 @@ class ConsoleApp {{
       if (!resp.ok || !data.ok) throw new Error("Briefing unavailable");
       const routes = {{trading_paper:"trading", paper_cohort:"trading", hypothesis_lab:"lab",
         sec_edgar:"research", ai_signals:"research", fit_analytics:"fit-dash",
-        fit_oracle:"fit-dash", lab_offload_runner:"lab", pageclip_connector:"home"}};
+        fit_oracle:"fit-dash", lab_offload_runner:"lab", inbox:"home"}};
       const render = () => {{
         const watchOpen = body.querySelector("details")?.open;
         const calls = data.triage.needs_call;
@@ -4872,26 +4935,32 @@ class ConsoleApp {{
         grid.className = "jarvis-grid";
         for (const item of calls) {{
           const key = "jarvis:" + item.action_id + ":" + item.summary;
-          try {{ if (Number(sessionStorage.getItem(key)) > Date.now()) continue; }} catch {{}}
+          const inbox = item.action_id === "review_inbox" && data.inbox;
+          try {{ if (!inbox && Number(sessionStorage.getItem(key)) > Date.now()) continue; }} catch {{}}
           const card = document.createElement("article");
           card.className = "jarvis-call";
           card.dataset.action = item.action_id;
-          for (const [tag, value] of [["strong", item.who], ["p", data.contexts?.[item.action_id] || item.summary], ["div", item.decision]]) {{
+          for (const [tag, value] of [["strong", item.who], ["p", inbox ? item.summary + " " + inbox.body : data.contexts?.[item.action_id] || item.summary], ["div", item.decision]]) {{
             const node = document.createElement(tag);
             node.textContent = value;
             card.append(node);
           }}
-          for (const label of ["Review", "Snooze 1h"]) {{
+          for (const label of (inbox ? ["Review", "Mark Done", "Snooze 1h"] : ["Review", "Snooze 1h"])) {{
             const button = document.createElement("button");
             button.type = "button";
             button.className = "tile-mini-btn";
             button.textContent = label;
             button.onclick = () => {{
               if (label === "Review") {{
+                if (inbox) document.querySelector('.cat-btn[data-cat="all"]').click();
                 this.router.go(routes[item.source] || "ops");
                 if (item.action_id !== "review_inbox") document.querySelector(".view.active")?.scrollIntoView();
                 if (item.action_id === "review_inbox") document.querySelector(".quick-inbox")?.scrollIntoView();
               }} else {{
+                if (inbox) {{
+                  this.grid.writeInbox(button, {{status:label === "Mark Done" ? "done" : "snoozed"}}, inbox.id);
+                  return;
+                }}
                 try {{ sessionStorage.setItem(key, String(Date.now() + 3600000)); }}
                 catch {{ button.textContent = "Storage unavailable"; return; }}
                 render();
@@ -4925,7 +4994,10 @@ class ConsoleApp {{
     }} catch {{
       head.textContent = "Briefing unavailable";
       body.textContent = "Could not load decisions. Refresh to retry.";
-    }} finally {{ this.briefPending = false; }}
+    }} finally {{
+      this.briefPending = false;
+      if (this.briefQueued) {{ this.briefQueued = false; this.refreshBriefing(); }}
+    }}
   }}
 
   async refresh() {{

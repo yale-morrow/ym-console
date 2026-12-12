@@ -157,18 +157,14 @@ def collect_attention_items(report=None, console_state=None, *, now=None, jobs=N
     elif _recent(run.get("generated_utc"), now) and run.get("overall_gatekeeper_verdict"):
         add(fleet, "lab_offload_runner", 60, "A simulation finished.", "Review the results?", "review_offload")
 
-    inbox = _obj(external.get("pageclip"))
-    pending = [r for r in _rows(inbox.get("items")) if not r.get("handled") and
-               (r.get("pending") is True or _recent(r.get("created_utc"), now))]
-    if (inbox.get("error") or inbox.get("source") == "stale_cache" or inbox.get("ok") is False
-            or ("_fetched_utc" in inbox and not _recent(inbox["_fetched_utc"], now))):
-        add("External", "pageclip_connector", 25, "Inbox freshness is unknown.", watch=True)
-    elif pending:
-        label = "submission" if len(pending) == 1 else "submissions"
-        add("External", "pageclip_connector", 65, f"Pageclip has {len(pending)} recent or pending {label}.",
-            "Review the inbox?", "review_inbox")
-    elif inbox.get("count") == 0 and inbox.get("ok") and _recent(inbox.get("_fetched_utc"), now):
-        add("External", "pageclip_connector", 10, "Inbox clear")
+    if "inbox" in state:
+        count = len(state["inbox"]["items"])
+        if count:
+            label = "item needs" if count == 1 else "items need"
+            add("Inbox", "inbox", 100, f"{count} {label} attention.",
+                "Review or clear the inbox?", "review_inbox")
+        else:
+            add("Inbox", "inbox", 10, "Inbox clear")
     return items
 
 

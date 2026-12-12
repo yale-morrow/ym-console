@@ -475,7 +475,6 @@ def _cloud_stack_status():
         "azure_blob": "AZURE_BACKUP_SAS_URL" in names,
         "honeybadger": "HONEYBADGER_CHECKIN_URL" in names,
         "doppler": "DOPPLER_TOKEN" in names or {"DOPPLER_PROJECT", "DOPPLER_CONFIG"} <= names,
-        "pageclip": "PAGECLIP_API_KEY" in names and bool(os.environ["PAGECLIP_API_KEY"].strip()),
         "zyte": {"ZYTE_API_KEY", "ZYTE_JOB_KEY"} <= names,
     }
 
@@ -571,17 +570,25 @@ def make_handler(path):
                 "", "hub", "fit", "eod", "fixture", "forward-fixture", "historical-iex",
                 "forward-iex", "research", "cohorts", "lab", "ops", "health",
                 "summary", "console/state", "console/briefing", "console/fit/export", "console/fit/summary",
-                "console/focus", "api/briefing/jarvis",
+                "console/focus", "api/briefing/jarvis", "api/inbox",
             )
             if source not in allowed:
                 self.send_error(404)
                 return
-            json_gets = ("api/briefing/jarvis", "console/state", "console/briefing", "console/fit/summary", "console/fit/export", "console/focus", "health", "summary")
+            json_gets = ("api/inbox", "api/briefing/jarvis", "console/state", "console/briefing", "console/fit/summary", "console/fit/export", "console/focus", "health", "summary")
             if not self._require_auth(is_json=(source in json_gets)):
                 return
             content_type = "text/html; charset=utf-8"
             status_code = 200
             try:
+                if source == "api/inbox":
+                    try:
+                        items = store.list_inbox_items(query.get("status", [None])[0],
+                                                       query.get("include_archived") == ["1"])
+                    except ValueError as exc:
+                        return self._send_json(400, {"ok": False, "error": str(exc)})
+                    counts = store.get_inbox_jarvis_snapshot()["counts"]
+                    return self._send_json(200, {"ok": True, "items": items, "counts": counts})
                 if source in ("hub", "fit"):
                     body = hub_ui.render_hub_html(
                         ops_report.collect_report(path),
@@ -601,13 +608,19 @@ def make_handler(path):
                         if not allowed_ai:
                             self._send_json(429, {"ok": False, "error": f"AI rate limit reached; retry in {retry}s"})
                             return
+                    snapshot = store.get_inbox_jarvis_snapshot()
+                    active = snapshot["items"]
+                    preview = None
+                    if active:
+                        first = active[0]
+                        preview = {"id": first["id"], "body": first["body"][:100]}
                     brief = briefing_svc.get_briefing(
                         ops_report.collect_report(path),
                         store.briefing_snapshot(),
-                        force=force, read_only=source == "api/briefing/jarvis" and not force,
+                        inbox=snapshot, force=force, read_only=source == "api/briefing/jarvis" and not force,
                     )
                     if source == "api/briefing/jarvis":
-                        self._send_json(200, {"ok": True, "triage": brief["triage"], "briefing": brief["text"],
+                        self._send_json(200, {"ok": True, "triage": brief["triage"], "inbox": preview, "briefing": brief["text"],
                                               "backend": brief["backend"], "headline": brief["headline"],
                                               "contexts": brief.get("contexts", {}),
                                               "footer": brief["footer"], "as_of_utc": brief["as_of_utc"]})
@@ -664,6 +677,44 @@ def make_handler(path):
                 return
             self._send_bytes(status_code, content_type, body)
 
+        def do_PATCH(self):
+            self._body_read = False
+            path = self.path.split("?", 1)[0]
+            key = path.removeprefix("/api/inbox/")
+            if key == path or not key.isascii() or not key.isdecimal() or len(key) > 19:
+                self.send_error(404)
+            else:
+                self._write_inbox(int(key))
+            if self.close_connection and not self._body_read:
+                self._discard_small_body()
+
+        def _write_inbox(self, item_id=None):
+            if not self._require_auth():
+                return
+            if not auth_guard.AuthGuard.is_same_origin(self.headers):
+                return self._send_json(403, {"ok": False, "error": "Cross-origin request blocked"})
+            try:
+                data = self._read_json_body()
+                if item_id is None:
+                    item = store.create_inbox_item(data.get("body"), data.get("title", ""),
+                                                   data.get("source", "console"))
+                else:
+                    status = data.get("status")
+                    until = data.get("snoozed_until")
+                    if status == "snoozed" and until is None:
+                        minutes = data.get("snooze_minutes", 60)
+                        if type(minutes) is not int or minutes <= 0:
+                            raise ValueError("Invalid snooze duration")
+                        until = (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat()
+                    item = store.update_inbox_item_status(item_id, status, until)
+                self._send_json(201 if item_id is None else 200, {"ok": True, "item": item})
+            except (ValueError, OverflowError):
+                self._send_json(400, {"ok": False, "error": "Invalid inbox fields"})
+            except LookupError:
+                self._send_json(404, {"ok": False, "error": "Inbox item not found"})
+            except sqlite3.Error:
+                self._send_json(503, {"ok": False, "error": "Inbox unavailable"})
+
         def do_POST(self):
             self._body_read = False
             self._handle_post()
@@ -697,6 +748,8 @@ def make_handler(path):
 
         def _handle_post(self):
             source = self.path.split("?", 1)[0].removeprefix("/")
+            if source == "api/inbox":
+                return self._write_inbox()
             allowed_posts = (
                 "auth/login", "auth/logout",
                 "console/tiles", "console/tiles/delete",
@@ -786,8 +839,7 @@ def make_handler(path):
                         connector_hub.refresh_source("github", target=payload.get("github_target", "yale-morrow"))
                         connector_hub.refresh_source("sports", league=payload.get("league", "nba"))
                         connector_hub.refresh_source("zyte")
-                        connector_hub.refresh_source("pageclip")
-                    elif src in ("zyte", "pageclip"):
+                    elif src == "zyte":
                         connector_hub.refresh_source(src)
                     else:
                         connector_hub.refresh_source(

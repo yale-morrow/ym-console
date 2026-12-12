@@ -59,7 +59,7 @@ class JarvisTests(unittest.TestCase):
         stamp = NOW.isoformat()
         state = {"devices": [{"status": "offline"}],
                  "fit_summary": {"latest_recovery_date": "2026-12-12", "latest_recovery_pct": 0},
-                 "external": {"pageclip": {"items": [{"note": "private", "created_utc": stamp}]}}}
+                 "inbox": {"items": [{"body": "private"}]}}
         report = {"alerts": [{"code": "unconfirmed_intent", "message": "private"}],
                   "cohort": {"missed_deadlines": [1]},
                   "lab": {"top_trials": [{"passed_gate": True}], "promotion_candidates": [{"trial": "abc123"}]},
@@ -69,11 +69,11 @@ class JarvisTests(unittest.TestCase):
         items = j.collect_attention_items(report, state, now=NOW, jobs=jobs)
         self.assertEqual({i.source for i in items if i.urgency == "needs_call"},
                          {"trading_paper", "paper_cohort", "hypothesis_lab", "sec_edgar", "ai_signals",
-                          "device_agent", "fit_analytics", "pageclip_connector", "ops_watchdog_backup",
+                          "device_agent", "fit_analytics", "inbox", "ops_watchdog_backup",
                           "lab_offload_runner"})
         self.assertNotIn("private", json.dumps(j.apply_jarvis_triage(items)))
         report["lab"].pop("promotion_candidates")
-        state["external"]["pageclip"]["source"] = "stale_cache"
+        state["inbox"]["items"] = []
         old = j.collect_attention_items(report, state, now=NOW + timedelta(days=2), jobs=jobs)
         self.assertEqual({i.source for i in old if i.urgency == "needs_call"},
                          {"trading_paper", "paper_cohort", "device_agent", "lab_offload_runner"})

@@ -21,3 +21,10 @@
 - Pageclip has no read marker. Count only recent or explicitly pending items in the cached preview (up to five). No private note content, device names or raw logs go into the model prompt.
 - Watchdog and offload lack a shared persisted job registry. Read optional ops_watchdog_backup.json and lab_offload_result.json beside console.sqlite or cached external records keyed ops_watchdog_backup and lab_offload_runner. Missing receipts imply no claim. Stalls require explicit status. Wire producers separately.
 - The pre-existing modified test_trading_paper.py and untracked tests/test_trading_research.py reproduce six pytest failures including subtests on unmodified d8978e4. Preserved separately. No unrelated fixes or assertion changes.
+
+## Astra 6-4 - Native inbox
+
+- At the next authorized deployment remove unused PAGECLIP_* variables from the droplet and retire the old connector file. No remote cleanup or historical import performed.
+- Confirm CONSOLE_AUTH_TOKEN is configured before enabling Shortcut capture. The shared guard permits requests when unconfigured. Use HTTPS over Tailscale and protect the bearer token.
+- Inbox previews stay out of the model prompt and morning cache. Default list returns up to 50 unresolved rows, prioritizing new and due items. Counts cover all statuses.
+- Full working tree reproduced the six existing failures in test_trading_paper.py and tests/test_trading_research.py. Scoped verification excludes only those pre-existing test edits. Root secret_guard flagged only ignored console.sqlite and paper.sqlite. Neither is Git tracked.

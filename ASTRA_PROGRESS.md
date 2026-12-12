@@ -34,3 +34,12 @@ Base d8978e4 (the earlier 27 commits were deployed). This change is local on ast
   on HEAD plus scoped files passed 154 tests and 98 subtests in 38.06s. Jarvis + ops in the worktree passed 23 and 15 subtests.
   Chromium fixture at 390x844, 768x1024 and 1366x800 passed toggle, snooze, review and width checks.
 - Next: review thresholds and optional receipt producers before deployment. No schema change or live provider test.
+
+## Astra 6-4 - 2026-12-12 - Local review
+
+- Added tests/test_native_inbox.py. Updated tests/test_jarvis_briefing.py and tests/test_console_backend_upgrades.py.
+- console_store.py adds inbox_items and transactional morning cache invalidation. trading_paper.py serves GET and POST /api/inbox and PATCH /api/inbox/<id> using the briefing guard.
+- console_oracle.py and jarvis_briefing.py count new and due notes. hub_ui.py adds capture and triage. Banner actions affect only the previewed item.
+- Removed pageclip_connector.py and tests/test_pageclip_connector.py. Cleaned external_connectors.py, deploy_trading_paper.sh, AGENTS.md and OVERNIGHT_LOG.md. Updated ASTRA_FINDINGS.md.
+- Phase 1 passed 15 targeted tests. Phase 2 scoped HEAD plus inbox changes passed 152 tests and 98 subtests with py -3.12 -B -m pytest -q -p no:cacheprovider --tb=short. Scoped secret_guard clean.
+- Chromium with a temporary authenticated HTTP server and SQLite database passed capture, review, read, done, snooze, archive and width checks at 1366x800, 768x1024 and 390x844. No push or deploy.
