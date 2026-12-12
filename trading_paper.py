@@ -571,12 +571,12 @@ def make_handler(path):
                 "", "hub", "fit", "eod", "fixture", "forward-fixture", "historical-iex",
                 "forward-iex", "research", "cohorts", "lab", "ops", "health",
                 "summary", "console/state", "console/briefing", "console/fit/export", "console/fit/summary",
-                "console/focus",
+                "console/focus", "api/briefing/jarvis",
             )
             if source not in allowed:
                 self.send_error(404)
                 return
-            json_gets = ("console/state", "console/briefing", "console/fit/summary", "console/fit/export", "console/focus", "health", "summary")
+            json_gets = ("api/briefing/jarvis", "console/state", "console/briefing", "console/fit/summary", "console/fit/export", "console/focus", "health", "summary")
             if not self._require_auth(is_json=(source in json_gets)):
                 return
             content_type = "text/html; charset=utf-8"
@@ -594,7 +594,7 @@ def make_handler(path):
                 elif source == "console/focus":
                     self._send_json(200, {"ok": True, "focus": store.get_focus()})
                     return
-                elif source == "console/briefing":
+                elif source in ("console/briefing", "api/briefing/jarvis"):
                     force = (query.get("force", ["0"])[0] or "0") in ("1", "true", "yes")
                     if force:
                         allowed_ai, retry = ai_limiter.allow(self._client_ip())
@@ -603,10 +603,16 @@ def make_handler(path):
                             return
                     brief = briefing_svc.get_briefing(
                         ops_report.collect_report(path),
-                        _full_console_state(),
-                        force=force,
+                        store.briefing_snapshot(),
+                        force=force, read_only=source == "api/briefing/jarvis" and not force,
                     )
-                    self._send_json(200, {"ok": True, "briefing": brief})
+                    if source == "api/briefing/jarvis":
+                        self._send_json(200, {"ok": True, "triage": brief["triage"], "briefing": brief["text"],
+                                              "backend": brief["backend"], "headline": brief["headline"],
+                                              "contexts": brief.get("contexts", {}),
+                                              "footer": brief["footer"], "as_of_utc": brief["as_of_utc"]})
+                    else:
+                        self._send_json(200, {"ok": True, "briefing": brief})
                     return
                 elif source == "console/fit/summary":
                     self._send_json(200, {
@@ -884,7 +890,7 @@ def _start_auto_sync(path, interval_seconds=55):
                 connector_hub.refresh_stale()
                 briefing_svc.refresh_if_stale(
                     lambda: ops_report.collect_report(path),
-                    lambda: {**store.get_state(), "fit_oracle": fit_oracle.FitOracle.status()},
+                    store.briefing_snapshot,
                 )
             except Exception:
                 pass

@@ -21,3 +21,16 @@ e86812f / 8a8c1da, offload 6ece540. Targeted groups passed (4 SEC, 10 lab/AI,
 Next: verify reserved execution costs, implement paired walk-forward sensitivity
 and bootstrap, audit feeds/EOD, intelligence, performance, UI and offline report.
 No historical market tape in the checkout. Local runs table has only a fixture.
+
+## Astra 6-3 · 2026-12-12 · Local only
+
+Base d8978e4 (the earlier 27 commits were deployed). This change is local on astra-audit.
+- jarvis_briefing.py adds collect_attention_items, apply_jarvis_triage and generate_jarvis_briefing.
+- ops_report.py and console_store.py supply holdout candidates and a read-only snapshot.
+- console_oracle.py and trading_paper.py share the morning cache and authenticated GET /api/briefing/jarvis.
+  Ordinary GET uses a matching cached narrative or offline text. Explicit ?force=1 uses the existing AI limiter.
+- hub_ui.py adds Home decisions, Review, one-hour per-tab snooze and watch details. deploy_trading_paper.sh includes the helper.
+- tests/test_jarvis_briefing.py adds nine tests. Python 3.12, py -3.12 -B -m pytest -q -p no:cacheprovider --tb=short
+  on HEAD plus scoped files passed 154 tests and 98 subtests in 38.06s. Jarvis + ops in the worktree passed 23 and 15 subtests.
+  Chromium fixture at 390x844, 768x1024 and 1366x800 passed toggle, snooze, review and width checks.
+- Next: review thresholds and optional receipt producers before deployment. No schema change or live provider test.

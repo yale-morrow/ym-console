@@ -336,6 +336,18 @@ def _inspect_lab(lab_db):
         has_trials = db.execute("SELECT 1 FROM sqlite_master WHERE name='trials'").fetchone()
         if not has_trials:
             return {"present": True, "trials": 0, "passed": 0}
+        candidates = []
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='holdout_receipts'").fetchone():
+            candidates = [{"trial": row[0]} for row in db.execute("""
+                SELECT substr(t.trial_key,1,10) FROM trials t
+                JOIN holdout_receipts h USING(campaign_id, trial_key)
+                JOIN campaigns c USING(campaign_id)
+                WHERE t.passed_gate=1 AND h.status='scored'
+                  AND h.holdout_pnl_cents > 0 AND h.holdout_pnl_cents > h.holdout_bh_pnl_cents
+                  AND json_valid(h.holdout_metrics_json)
+                  AND json_extract(h.holdout_metrics_json,'$.max_drawdown_bps') <= c.max_drawdown_bps
+                ORDER BY h.sealed_utc DESC LIMIT 12
+            """)]
         total = db.execute("SELECT COUNT(*) FROM trials").fetchone()[0]
         passed = db.execute("SELECT COUNT(*) FROM trials WHERE passed_gate=1").fetchone()[0]
         top = db.execute(
@@ -344,7 +356,7 @@ def _inspect_lab(lab_db):
         ).fetchall()
         return {
             "present": True,
-            "trials": total,
+            "trials": total, "promotion_candidates": candidates,
             "passed": passed,
             "top_trials": [
                 {

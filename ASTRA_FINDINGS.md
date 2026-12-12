@@ -12,3 +12,12 @@
 - High · Lab accepted conflicting campaign settings, unevaluated or unrelated seals and overlapping windows. Freeze definition, require a matching explicit seal, serialize scoring, check dates on replay. Old scored receipts retain original metrics and may lack dates. Caller still owns tape identity.
 - High · Daily trims in weekly/passive arms changed a controlled gain from 100,000 to 87,500 cents. Lab v2 uses historical targets without writing intents. Incomplete or unordered tape fails, absent confirmation stays cash. Versioned default campaign IDs preserve v1 trials.
 - High · Offload used same-close execution and a 3-day schedule observed indices 2,6 instead of 1,4,7. Prior close now drives next-close fills. Incomplete CSV panels, conflicting prices and invalid configuration fail. Short samples cannot pass the research gate.
+
+## Astra 6-3 · Coverage and constraints
+
+- Live Home uses hub_ui.py. templates/index.html and template-2-tactical-hud.html are standalone previews.
+- Recovery uses the Pacific date, low band below 34%, or a 20-point drop against 3–7 prior readings. Bearish signals require 90% confidence. Material forms use a 24-hour acceptance window and the latest 15 rows. These are review heuristics.
+- Only scored holdouts beating cash and passive within the campaign drawdown limit qualify. No promotion state exists. Review opens a page and never executes an order. Snooze is per browser tab.
+- Pageclip has no read marker. Count only recent or explicitly pending items in the cached preview (up to five). No private note content, device names or raw logs go into the model prompt.
+- Watchdog and offload lack a shared persisted job registry. Read optional ops_watchdog_backup.json and lab_offload_result.json beside console.sqlite or cached external records keyed ops_watchdog_backup and lab_offload_runner. Missing receipts imply no claim. Stalls require explicit status. Wire producers separately.
+- The pre-existing modified test_trading_paper.py and untracked tests/test_trading_research.py reproduce six pytest failures including subtests on unmodified d8978e4. Preserved separately. No unrelated fixes or assertion changes.

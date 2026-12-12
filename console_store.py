@@ -1167,6 +1167,26 @@ class TileStore:
                     ),
                 )
 
+    def briefing_snapshot(self):
+        """Read only the local inputs used by the briefing, without initialization."""
+        state = {}
+        try:
+            with closing(self._connect(readonly=True)) as db:
+                for key, read in (
+                    ("devices", lambda: self._read_devices(db, history_limit=0)),
+                    ("fleet", lambda: FleetSyncStore(db).get_snapshot()),
+                    ("external", lambda: self._read_external_rows(db)),
+                    ("fit_summary", lambda: FitAnalytics.compute_summary(
+                        self._read_fit_rows(db, limit=None), self._read_fit_goals(db))),
+                ):
+                    try:
+                        state[key] = read()
+                    except (sqlite3.Error, ValueError, TypeError, KeyError, AttributeError, OverflowError):
+                        continue
+        except (sqlite3.Error, OSError):
+            return {}
+        return state
+
     def get_external_cache(self):
         try:
             with closing(self._connect(readonly=True)) as db:

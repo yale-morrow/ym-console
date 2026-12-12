@@ -244,7 +244,14 @@ class VignelliTheme:
   .fit-lock-btn.active,.fit-lock-btn:hover{border-color:var(--amber);color:var(--amber);background:#120e05}
 
   .brief-bar{display:none;flex-direction:column;gap:6px;padding:9px 12px;border-bottom:1px solid var(--amber);background:#07080b;font:11px/1.4 'JetBrains Mono',monospace}
-  .brief-bar.open{display:flex;animation:pageTurn .14s ease-out}
+  .brief-bar.open{display:flex;animation:pageTurn .14s ease-out;max-height:38vh;overflow:auto;flex-shrink:0}
+  #jarvis-banner{flex-shrink:0;min-width:0}
+  .jarvis-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:1px;background:var(--rule-hard)}
+  .jarvis-call{padding:8px;background:var(--bg);overflow-wrap:anywhere}
+  .jarvis-call strong{color:var(--amber)}
+  .jarvis-call p{margin:4px 0;color:var(--ink)}
+  .jarvis-call button{margin:4px 6px 0 0}
+  .jarvis-footer{margin-top:6px;overflow-wrap:anywhere}
   .home-strip{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:6px 14px;border-bottom:1px solid var(--rule-hard);background:var(--bg);flex-shrink:0}
   .focus-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
   #focus-toggle[aria-pressed="true"]{border-color:var(--amber);color:var(--amber)}
@@ -485,32 +492,34 @@ class ConsoleHtmlBuilder:
         ])
         return f"""
 <main id="view-home" class="view active">
+  <div id="jarvis-banner">
   <div class="home-strip">
     <div style="display:flex;align-items:center;gap:8px;min-width:0">
       <span class="oracle-eye"></span>
-      <span id="home-brief-headline" class="caps mono" style="color:var(--ink)">MORNING BRIEFING READY</span>
+      <span id="home-brief-headline" class="caps mono" style="color:var(--ink)">Checking decisions…</span>
     </div>
     <div class="fit-toolbar">
-      <button id="home-brief-btn" class="tile-mini-btn" type="button" style="border-color:var(--amber);color:var(--amber)">BRIEFING &#9662;</button>
+      <button id="home-brief-btn" aria-controls="home-brief-panel" aria-expanded="true" class="tile-mini-btn" type="button" style="border-color:var(--amber);color:var(--amber)">BRIEFING &#9662;</button>
       <button data-open-oracle="home" class="tile-mini-btn" type="button">&#9672; ASK AI</button>
       <a href="/fit" class="tile-mini-btn" style="text-decoration:none">OPEN /FIT</a>
     </div>
+  </div>
+  <div id="home-brief-panel" class="brief-bar open" role="region" aria-label="Who Needs Me">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <strong class="caps" style="color:var(--amber)">WHO NEEDS ME</strong>
+      <div style="display:flex;gap:6px">
+        <button id="home-brief-refresh" class="tile-mini-btn" type="button">REFRESH</button>
+        <button id="home-brief-close" class="tile-mini-btn" type="button">HIDE &times;</button>
+      </div>
+    </div>
+    <div id="home-brief-body" aria-live="polite" style="color:var(--dim)">Loading briefing...</div>
+  </div>
   </div>
   <div class="home-strip">
     <div class="focus-controls">
       <button class="fit-chip" id="focus-toggle" type="button" aria-pressed="false" aria-describedby="focus-status" disabled>Focus Mode</button>
       <span class="caps mono" id="focus-status" role="status">Syncing…</span>
     </div>
-  </div>
-  <div id="home-brief-panel" class="brief-bar">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-      <strong class="caps" style="color:var(--amber)">MORNING BRIEFING · SLEEP, WORKOUT &amp; SYSTEM</strong>
-      <div style="display:flex;gap:6px">
-        <button id="home-brief-refresh" class="tile-mini-btn" type="button">REFRESH</button>
-        <button id="home-brief-close" class="tile-mini-btn" type="button">HIDE &times;</button>
-      </div>
-    </div>
-    <div id="home-brief-body" style="color:var(--dim)">Loading briefing...</div>
   </div>
   {oracle_html}
   <div id="tile-grid" class="tile-grid"></div>
@@ -4264,7 +4273,17 @@ class ConsoleApp {{
       this.hydrate();
       this.refreshBriefing(true);
     }});
+    const banner = document.getElementById("jarvis-banner");
+    const narrow = matchMedia("(max-width:1100px)");
+    const positionBanner = () => {{
+      const parent = document.querySelector(narrow.matches ? ".os-shell" : "#view-home");
+      if (parent && banner && banner.parentElement !== parent) parent.prepend(banner);
+      if (banner) banner.hidden = this.router.current !== "home";
+    }};
+    narrow.addEventListener("change", positionBanner);
+    positionBanner();
     this.router.onTabChange = tab => {{
+      positionBanner();
       if (tab === "fit-dash") requestAnimationFrame(() => this.fitDash.redrawCharts());
     }};
     let resizeTmr = null;
@@ -4444,10 +4463,15 @@ class ConsoleApp {{
     const briefBtn = document.getElementById("home-brief-btn");
     briefBtn?.addEventListener("click", () => {{
       const open = briefPanel?.classList.toggle("open");
+      briefBtn.setAttribute("aria-expanded", String(open));
       if (open) this.refreshBriefing(false);
     }});
     document.getElementById("home-brief-refresh")?.addEventListener("click", () => this.refreshBriefing(true));
-    document.getElementById("home-brief-close")?.addEventListener("click", () => briefPanel?.classList.remove("open"));
+    document.getElementById("home-brief-close")?.addEventListener("click", () => {{
+      briefPanel?.classList.remove("open");
+      briefBtn?.setAttribute("aria-expanded", "false");
+      briefBtn?.focus();
+    }});
     const lockBtn = document.getElementById("lock-btn");
     if (lockBtn && this.consoleState?.auth_enabled) lockBtn.style.display = "inline-flex";
     lockBtn?.addEventListener("click", async () => {{
@@ -4830,23 +4854,78 @@ class ConsoleApp {{
   }}
 
   async refreshBriefing(force = false) {{
-    const bodyEl = document.getElementById("home-brief-body");
-    const headEl = document.getElementById("home-brief-headline");
-    if (bodyEl && force) bodyEl.textContent = "Refreshing briefing...";
+    const body = document.getElementById("home-brief-body");
+    const head = document.getElementById("home-brief-headline");
+    if (!body || !head || this.briefPending) return;
+    this.briefPending = true;
     try {{
-      const resp = await fetch(`/console/briefing${{force ? "?force=1" : ""}}`, {{cache: "no-store"}});
+      const resp = await fetch("/api/briefing/jarvis" + (force ? "?force=1" : ""), {{cache:"no-store"}});
       const data = await resp.json();
-      if (!resp.ok || !data.ok) return;
-      const b = data.briefing || {{}};
-      if (headEl && b.headline) headEl.textContent = b.headline;
-      if (bodyEl) {{
-        const bullets = (b.bullets || []).map(x => `<li>${{Formatters.esc(x)}}</li>`).join("");
-        bodyEl.innerHTML =
-          `<div style="color:var(--ink);font-weight:700;margin-bottom:4px">${{Formatters.esc(b.headline || "")}}</div>` +
-          (bullets ? `<ul class="oracle-bullets">${{bullets}}</ul>` : "") +
-          (b.directive ? `<div class="oracle-directive" style="margin-top:6px"><b>TODAY:</b> ${{Formatters.esc(b.directive)}}</div>` : "");
-      }}
-    }} catch {{}}
+      if (!resp.ok || !data.ok) throw new Error("Briefing unavailable");
+      const routes = {{trading_paper:"trading", paper_cohort:"trading", hypothesis_lab:"lab",
+        sec_edgar:"research", ai_signals:"research", fit_analytics:"fit-dash",
+        fit_oracle:"fit-dash", lab_offload_runner:"lab", pageclip_connector:"home"}};
+      const render = () => {{
+        const watchOpen = body.querySelector("details")?.open;
+        const calls = data.triage.needs_call;
+        const grid = document.createElement("div");
+        grid.className = "jarvis-grid";
+        for (const item of calls) {{
+          const key = "jarvis:" + item.action_id + ":" + item.summary;
+          try {{ if (Number(sessionStorage.getItem(key)) > Date.now()) continue; }} catch {{}}
+          const card = document.createElement("article");
+          card.className = "jarvis-call";
+          card.dataset.action = item.action_id;
+          for (const [tag, value] of [["strong", item.who], ["p", data.contexts?.[item.action_id] || item.summary], ["div", item.decision]]) {{
+            const node = document.createElement(tag);
+            node.textContent = value;
+            card.append(node);
+          }}
+          for (const label of ["Review", "Snooze 1h"]) {{
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "tile-mini-btn";
+            button.textContent = label;
+            button.onclick = () => {{
+              if (label === "Review") {{
+                this.router.go(routes[item.source] || "ops");
+                if (item.action_id !== "review_inbox") document.querySelector(".view.active")?.scrollIntoView();
+                if (item.action_id === "review_inbox") document.querySelector(".quick-inbox")?.scrollIntoView();
+              }} else {{
+                try {{ sessionStorage.setItem(key, String(Date.now() + 3600000)); }}
+                catch {{ button.textContent = "Storage unavailable"; return; }}
+                render();
+              }}
+            }};
+            card.append(button);
+          }}
+          grid.append(card);
+        }}
+        const hidden = calls.length - grid.childElementCount;
+        head.textContent = data.headline + (hidden ? " · " + hidden + " snoozed" : "");
+        const footer = document.createElement("div");
+        footer.className = "jarvis-footer";
+        footer.textContent = data.footer;
+        body.replaceChildren(grid, footer);
+        if (data.triage.watch.length) {{
+          const watch = document.createElement("details");
+          const label = document.createElement("summary");
+          label.textContent = "Watch (" + data.triage.watch.length + ")";
+          watch.open = Boolean(watchOpen);
+          watch.append(label);
+          for (const item of data.triage.watch) {{
+            const row = document.createElement("div");
+            row.textContent = item.who + " · " + item.summary;
+            watch.append(row);
+          }}
+          body.append(watch);
+        }}
+      }};
+      render();
+    }} catch {{
+      head.textContent = "Briefing unavailable";
+      body.textContent = "Could not load decisions. Refresh to retry.";
+    }} finally {{ this.briefPending = false; }}
   }}
 
   async refresh() {{

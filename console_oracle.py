@@ -8,6 +8,7 @@ import time
 from urllib.error import HTTPError, URLError
 
 import fit_oracle
+import jarvis_briefing as jarvis
 from gemini_client import GeminiRestClient
 
 
@@ -510,7 +511,7 @@ class QuickLogParser:
 
 
 class MorningBriefingService:
-    """Generates and caches a 3-bullet plain-English Morning Briefing in console.sqlite."""
+    """Cache Jarvis decisions alongside the legacy headline, bullets and directive."""
 
     CACHE_KEY = "morning_briefing"
     TTL_SECONDS = 3600
@@ -519,29 +520,26 @@ class MorningBriefingService:
         self.store = store
         self.ttl_seconds = ttl_seconds
 
-    def get_briefing(self, report, console_state, *, force=False, now=None, opener=None):
+    def get_briefing(self, report, console_state, *, force=False, now=None, opener=None, read_only=False):
         cur = now or _utc_now()
-        cache = (console_state or {}).get("external") or self.store.get_external_cache()
+        jobs = jarvis.read_job_receipts(self.store.db_path.parent)
+        items = jarvis.collect_attention_items(report, console_state, now=cur, jobs=jobs)
+        triage = jarvis.apply_jarvis_triage(items)
+        cache = (console_state or {}).get("external") or {}
         cached = cache.get(self.CACHE_KEY) or {}
-        if not force and self._is_fresh(cached, cur):
+        if (not force and self._is_fresh(cached, cur) and cached.get("triage") == triage
+                and all(cached.get(k) for k in ("headline", "text", "footer", "backend"))):
             return cached
 
-        res = ConsoleOracle.analyze(
-            scope="home",
-            question="Give me a crisp 3-bullet morning briefing: sleep & recovery, today's workout suggestion for my goals, and paper bot / system health.",
-            report=report,
-            console_state=console_state,
-            opener=opener,
-        )
+        brief = jarvis.generate_jarvis_briefing(triage, use_llm=not read_only, opener=opener)
         payload = {
-            "headline": res["headline"],
-            "bullets": res["bullets"][:3],
-            "directive": res["directive"],
-            "backend": res["backend"],
-            "model": res["model"],
+            **brief, "triage": triage,
+            "bullets": [i["summary"] for i in triage["needs_call"]] or [brief["footer"]],
+            "directive": brief["footer"],
             "as_of_utc": cur.isoformat(timespec="seconds"),
         }
-        self.store.save_external_cache(self.CACHE_KEY, payload)
+        if not read_only:
+            self.store.save_external_cache(self.CACHE_KEY, payload)
         return payload
 
     def refresh_if_stale(self, report_fn, state_fn, *, now=None, opener=None):
@@ -554,12 +552,12 @@ class MorningBriefingService:
 
     def _is_fresh(self, entry, now):
         stamp = (entry or {}).get("_fetched_utc") or (entry or {}).get("as_of_utc") or ""
-        if not stamp or not entry.get("bullets"):
+        if not isinstance(stamp, str) or not stamp or not entry.get("bullets"):
             return False
         try:
             dt = datetime.fromisoformat(stamp)
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=timezone.utc)
-            return (now - dt).total_seconds() < self.ttl_seconds
+            return 0 <= (now - dt).total_seconds() < self.ttl_seconds
         except ValueError:
             return False
