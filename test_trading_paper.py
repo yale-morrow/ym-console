@@ -93,6 +93,24 @@ class ForwardTimingTests(TestCase):
 
 
 class ScheduledIntegrationTests(TestCase):
+    def test_forward_reads_only_latest_cumulative_payload_and_checks_history(self):
+        rows = paper.fixture()[:22]
+        sessions = {
+            day: (datetime.fromisoformat(day + "T13:30:00+00:00"),
+                  datetime.fromisoformat(day + "T20:00:00+00:00"))
+            for day, _, _ in rows
+        }
+        now = lambda: sessions[rows[-1][0]][1] + timedelta(minutes=5)
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "paper.sqlite"
+            paper.forward(path, now, rows, sessions, "forward-fixture")
+            with patch.object(paper.json, "loads", wraps=paper.json.loads) as loads:
+                paper.forward(path, now, rows, sessions, "forward-fixture")
+                self.assertEqual(loads.call_count, 1)
+            revised = [(rows[0][0], 101, 101), *rows[1:]]
+            with self.assertRaisesRegex(ValueError, "Market data changed"):
+                paper.forward(path, now, revised, sessions, "forward-fixture")
+
     def test_split_rates_must_be_individually_positive(self):
         for new, old in ((-2, -1), (2, 0), (0, 1)):
             with self.subTest(new=new, old=old), self.assertRaisesRegex(ValueError, "split"):
