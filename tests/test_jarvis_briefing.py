@@ -9,7 +9,7 @@ import tempfile
 import threading
 import unittest
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from test_helpers import ensure_repo_on_path
@@ -29,6 +29,21 @@ NOW = datetime(2026, 12, 12, 18, tzinfo=timezone.utc)
 def calls(n):
     return [j.AttentionItem("Fleet Ops", "needs_call", i, f"Device {i} stopped.",
                             "device_agent", "Your call: Inspect it?", f"device_{i}") for i in range(1, n + 1)]
+
+
+class _FakeHttpResponse:
+    def __init__(self, body):
+        raw = json.dumps(body) if isinstance(body, dict) else str(body)
+        self._raw = raw.encode("utf-8")
+
+    def read(self):
+        return self._raw
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
 
 
 class JarvisTests(unittest.TestCase):
@@ -120,6 +135,7 @@ class JarvisTests(unittest.TestCase):
             items = j.collect_attention_items(now=NOW, jobs=j.read_job_receipts(root))
             self.assertEqual([i.action_id for i in items], ["review_offload"])
 
+    @patch.dict(os.environ, {"JARVIS_LOCAL_LLM_URL": ""})
     @patch.object(j.GeminiRestClient, "generate_json")
     @patch.object(j.GeminiRestClient, "is_configured", return_value=True)
     def test_narrative_grouping_length_and_provider_failure(self, configured, generate):
@@ -178,3 +194,112 @@ class JarvisTests(unittest.TestCase):
         home = hub_ui.render_hub_html({}).decode()
         for token in ("WHO NEEDS ME", "/api/briefing/jarvis", "Snooze 1h", "aria-expanded"):
             self.assertIn(token, home)
+
+    def test_local_ollama_success_and_caching(self):
+        payload = j.apply_jarvis_triage(calls(2))
+        seen = []
+
+        def fake_opener(req, timeout=None):
+            seen.append((req, timeout))
+            req_body = json.loads(req.data.decode("utf-8"))
+            req_calls = json.loads(req_body["messages"][1]["content"])["needs_call"]
+            summaries = ["Paper ledger needs reconciliation."] if len(req_calls) == 1 else [
+                "Device 2 stopped reporting.", "Device 1 stopped reporting."
+            ]
+            return _FakeHttpResponse({
+                "model": "qwen2.5:3b",
+                "choices": [{"message": {"content": json.dumps({"summaries": summaries})}}],
+            })
+
+        env = {
+            "JARVIS_LOCAL_LLM_URL": "http://100.74.217.88:11434/v1/",
+            "JARVIS_LOCAL_LLM_MODEL": "qwen2.5:3b",
+            "JARVIS_LOCAL_LLM_TIMEOUT": "5.5",
+        }
+        with patch.dict(os.environ, env), \
+                patch.object(j.GeminiRestClient, "is_configured", return_value=True), \
+                patch.object(j.GeminiRestClient, "generate_json") as gemini_gen:
+            result = j.generate_jarvis_briefing(payload, opener=fake_opener)
+            gemini_gen.assert_not_called()
+        self.assertEqual(result["backend"], "ollama")
+        self.assertEqual(result["model"], "qwen2.5:3b")
+        self.assertEqual(result["summaries"], ["Device 2 stopped reporting.", "Device 1 stopped reporting."])
+        self.assertLess(len(result["text"].split()), 180)
+        self.assertEqual(result["text"].count("Your call:"), 2)
+        self.assertTrue(result["text"].endswith(result["footer"]))
+        self.assertEqual(len(seen), 1)
+        req, timeout = seen[0]
+        self.assertEqual(req.full_url, "http://100.74.217.88:11434/v1/chat/completions")
+        self.assertEqual(req.get_method(), "POST")
+        self.assertEqual(timeout, 5.5)
+        body = json.loads(req.data.decode("utf-8"))
+        self.assertEqual(body["model"], "qwen2.5:3b")
+        self.assertEqual(body["messages"][0]["role"], "system")
+        self.assertIn("chief of staff", body["messages"][0]["content"])
+        self.assertIn("needs_call", body["messages"][1]["content"])
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env):
+            store = console_store.TileStore(Path(tmp) / "console.sqlite")
+            service = console_oracle.MorningBriefingService(store)
+            first = service.get_briefing({"alerts": [{"code": "blocked_run"}]},
+                                         store.briefing_snapshot(), force=True, opener=fake_opener)
+            self.assertEqual(first["backend"], "ollama")
+            self.assertEqual(len(seen), 2)
+            second = service.get_briefing({"alerts": [{"code": "blocked_run"}]},
+                                          store.briefing_snapshot(), read_only=True, opener=fake_opener)
+            self.assertEqual(second["headline"], first["headline"])
+            self.assertEqual(second["backend"], "ollama")
+            self.assertEqual(second["text"], first["text"])
+            self.assertEqual(second["as_of_utc"], first["as_of_utc"])
+            self.assertEqual(len(seen), 2)
+
+    def test_local_ollama_errors_fall_back_to_gemini_then_offline(self):
+        payload = j.apply_jarvis_triage(calls(2))
+        fallback = j.generate_jarvis_briefing(payload, False)
+        env = {
+            "JARVIS_LOCAL_LLM_URL": "http://100.74.217.88:11434/v1",
+            "JARVIS_LOCAL_LLM_TIMEOUT": "invalid",
+        }
+        seen_timeouts = []
+
+        def timeout_opener(req, timeout=None):
+            seen_timeouts.append(timeout)
+            raise TimeoutError("timed out")
+
+        def conn_opener(req, timeout=None):
+            raise URLError(ConnectionRefusedError("offline"))
+
+        def bad_summaries_opener(req, timeout=None):
+            return _FakeHttpResponse({
+                "choices": [{"message": {"content": json.dumps({"summaries": ["Colon: disallowed.", "Ok."]})}}]
+            })
+
+        def bad_json_opener(req, timeout=None):
+            return _FakeHttpResponse("not-json")
+
+        with patch.dict(os.environ, env), \
+                patch.object(j.GeminiRestClient, "is_configured", return_value=True), \
+                patch.object(j.GeminiRestClient, "generate_json",
+                             return_value=({"summaries": ["Node two offline.", "Node one offline."]}, "gemini-mock", 0, 0, 0)):
+            res_timeout = j.generate_jarvis_briefing(payload, opener=timeout_opener)
+            res_conn = j.generate_jarvis_briefing(payload, opener=conn_opener)
+            res_bad = j.generate_jarvis_briefing(payload, opener=bad_summaries_opener)
+        self.assertEqual(seen_timeouts, [8.0])
+        self.assertEqual(res_timeout["backend"], "gemini")
+        self.assertEqual(res_conn["backend"], "gemini")
+        self.assertEqual(res_bad["backend"], "gemini")
+
+        with patch.dict(os.environ, env), \
+                patch.object(j.GeminiRestClient, "is_configured", return_value=False):
+            self.assertEqual(j.generate_jarvis_briefing(payload, opener=timeout_opener), fallback)
+            self.assertEqual(j.generate_jarvis_briefing(payload, opener=conn_opener), fallback)
+            self.assertEqual(j.generate_jarvis_briefing(payload, opener=bad_json_opener), fallback)
+
+        with patch.dict(os.environ, {"JARVIS_LOCAL_LLM_URL": "file:///etc/passwd"}), \
+                patch.object(j.GeminiRestClient, "is_configured", return_value=False):
+            self.assertEqual(j.generate_jarvis_briefing(payload), fallback)
+
+        with patch.dict(os.environ, env), \
+                patch.object(j.GeminiRestClient, "is_configured", return_value=True), \
+                patch.object(j.GeminiRestClient, "generate_json", side_effect=HTTPError("https://x", 402, "Payment", {}, None)):
+            self.assertEqual(j.generate_jarvis_briefing(payload, opener=conn_opener), fallback)
