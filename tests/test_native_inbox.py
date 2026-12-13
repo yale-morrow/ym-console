@@ -64,7 +64,8 @@ class NativeInboxTests(TestCase):
                 headers["Authorization"] = "Bearer fixture"
             conn = HTTPConnection(*server.server_address, timeout=5)
             try:
-                conn.request(method, "/api/inbox" + path, json.dumps(data) if data else None, headers)
+                url = path if path.startswith("/api/") else "/api/inbox" + path
+                conn.request(method, url, json.dumps(data) if data else None, headers)
                 response = conn.getresponse()
                 assert response.status == expected
                 return json.load(response)
@@ -75,6 +76,26 @@ class NativeInboxTests(TestCase):
         self.addCleanup(server.shutdown)
         return call
 
+
+    @patch.dict(os.environ, {"GEMINI_API_KEY": ""})
+    def test_custom_db_forced_jarvis_includes_older_new_items(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        call = self.request_inbox(root)
+        url = "/api/briefing/jarvis?force=1"
+        assert call("GET", url)["inbox"] is None
+        note = call("POST", data={"body": "Test 1"}, expected=201)["item"]
+        expected = {"id": note["id"], "body": "Test 1"}
+        assert (root / "console.sqlite").is_file()
+        for count in (1, 2):
+            if count == 2:
+                call("POST", data={"body": "Later"}, expected=201)
+            result = call("GET", url)
+            assert expected in result["inbox"]["items"]
+            assert len(result["inbox"]["items"]) == count
+            assert "Inbox clear" not in result["triage"]["handled_summary"]
+            inbox = next(i for i in result["triage"]["needs_call"] if i["action_id"] == "review_inbox")
+            assert inbox["items"] == result["inbox"]["items"]
+        assert "Test 1" not in json.dumps(TileStore(root / "console.sqlite").get_external_cache())
 
     def test_routes(self):
         call = self.request_inbox(Path(self.enterContext(TemporaryDirectory())))

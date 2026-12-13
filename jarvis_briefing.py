@@ -3,6 +3,8 @@
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import json
+import logging
+from urllib.error import HTTPError
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -217,9 +219,12 @@ def generate_jarvis_briefing(triage_payload, use_llm=True, *, opener=None):
                 and "\n" not in s and ":" not in s and s.endswith(".") for s in lines
             ):
                 summaries, backend, model = lines, "gemini", name
-        except Exception:
-            # Provider/network/JSON failures must not suppress local decisions.
-            pass
+            else:
+                logging.warning("Jarvis fallback: invalid Gemini summaries")
+        except Exception as exc:
+            # Never log exception text or request URLs containing the API key.
+            reason = f"HTTP {exc.code}" if isinstance(exc, HTTPError) else type(exc).__name__
+            logging.warning("Jarvis fallback: Gemini %s", reason)
     lines = [headline]
     for i, item in enumerate(ordered):
         if not i or item["who"] != ordered[i - 1]["who"]:

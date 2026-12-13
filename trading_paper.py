@@ -609,18 +609,21 @@ def make_handler(path):
                             self._send_json(429, {"ok": False, "error": f"AI rate limit reached; retry in {retry}s"})
                             return
                     snapshot = store.get_inbox_jarvis_snapshot()
-                    active = snapshot["items"]
-                    preview = None
-                    if active:
-                        first = active[0]
-                        preview = {"id": first["id"], "body": first["body"][:100]}
                     brief = briefing_svc.get_briefing(
                         ops_report.collect_report(path),
                         store.briefing_snapshot(),
                         inbox=snapshot, force=force, read_only=source == "api/briefing/jarvis" and not force,
                     )
                     if source == "api/briefing/jarvis":
-                        self._send_json(200, {"ok": True, "triage": brief["triage"], "inbox": preview, "briefing": brief["text"],
+                        # Attach private previews only after generation and cache writes.
+                        active = [{"id": row["id"], "body": row["body"][:100]} for row in snapshot["items"]]
+                        preview = {**active[0], "items": active} if active else None
+                        triage = dict(brief["triage"])
+                        triage["needs_call"] = [
+                            {**call, "items": active} if call.get("action_id") == "review_inbox" else call
+                            for call in triage["needs_call"]
+                        ]
+                        self._send_json(200, {"ok": True, "triage": triage, "inbox": preview, "briefing": brief["text"],
                                               "backend": brief["backend"], "headline": brief["headline"],
                                               "contexts": brief.get("contexts", {}),
                                               "footer": brief["footer"], "as_of_utc": brief["as_of_utc"]})
