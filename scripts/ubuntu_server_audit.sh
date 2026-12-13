@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # YM // Console — Safe Ubuntu Server Operations & Update Audit
-# Target: DigitalOcean Ubuntu Droplet (ubuntu-s-1vcpu-1gb-sfo2)
+# Legacy read-only droplet audit. Deploy only to ym-console-vm.
 # Safety: Strictly READ-ONLY by default. Never restarts or modifies
 #         co-resident services (life-agent-api, life-agent-worker, cleardns-pro-caddy-1)
 #         and never auto-reboots.

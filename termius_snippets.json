@@ -1,6 +1,6 @@
 {
-  "host_label": "YM // Console Droplet (ubuntu-s-1vcpu-1gb-sfo2)",
-  "notes": "Import or paste these 9 snippets into Termius (syncs automatically between Windows and iPhone 17 Pro). None of these touch co-resident services (life-agent-* or cleardns-pro-caddy-1).",
+  "host_label": "YM // Console (ym-console-vm)",
+  "notes": "Azure only. Connect as azureuser over Tailscale.",
   "snippets": [
     {
       "name": "1. Service Status & RAM Check",
@@ -14,8 +14,8 @@
     },
     {
       "name": "3. Run Hot Backup + Offsite Watchdog",
-      "command": "set -a && source /etc/trading-paper/github.env && set +a && python3 /opt/trading-paper/ops_watchdog_backup.py",
-      "description": "Triggers SQLite hot backup, Azure Blob upload, 14-day pruning, and Honeybadger check-in."
+      "command": "test \"$(hostname -s)\" = ym-console-vm && sudo systemctl start trading-backup.service",
+      "description": "Run the configured Azure backup unit."
     },
     {
       "name": "4. SQLite Integrity Check",
@@ -28,7 +28,7 @@
       "description": "Confirms private Tailnet HTTPS proxy to 127.0.0.1:8817 is live and public Funnel is OFF."
     },
     {
-      "name": "6. Droplet Disk & Memory Pulse",
+      "name": "6. Azure VM Disk & Memory Pulse",
       "command": "free -m && df -h / /var/lib/trading-paper /var/backups/trading-paper",
       "description": "Checks 1 GB RAM headroom and disk space for SQLite backups."
     },
@@ -39,8 +39,8 @@
     },
     {
       "name": "8. Safe Web Restart (Isolated)",
-      "command": "sudo systemctl restart trading-paper-web.service && sleep 2 && curl -fsS http://127.0.0.1:8817/console/fit/summary >/dev/null && echo 'YM // Console healthy on 127.0.0.1:8817'",
-      "description": "Restarts ONLY trading-paper-web.service and verifies HTTP 200 without touching life-agent or Caddy."
+      "command": "test \"$(hostname -s)\" = ym-console-vm && sudo systemctl restart trading-paper-web.service && systemctl is-active trading-paper-web.service",
+      "description": "Restart the Azure dashboard and check unit state."
     },
     {
       "name": "9. Full Ubuntu Server Ops & Update Audit (Read-Only)",

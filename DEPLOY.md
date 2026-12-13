@@ -1,4 +1,8 @@
-# Deploy the forward-session validation fix
+# YM Console deployment on Azure
+
+Use `ssh -i "$HOME/.ssh/ym-console-vm_key.pem" -o StrictHostKeyChecking=yes azureuser@100.104.117.85` over Tailscale. Confirm `hostname -s` returns `ym-console-vm` before staging. Use sudo on that host. The installer runs locally on the destination and rejects other hostnames. The old DigitalOcean host is for read-only retirement checks only.
+
+## Historical forward-session patch
 
 The existing Ubuntu installer, `deploy_trading_paper.sh`, runs as root from a directory containing the Python sources and tests. It installs those files in `/opt/trading-paper`, runs both test modules as `trading-paper`, runs the fixture twice, installs systemd units, enables the dashboard and timers, and checks the fixture page. The paper job runs at 17:15 New York time. The research timer runs every two hours. State lives under `/var/lib/trading-paper` and the dashboard listens on loopback port 8817.
 
@@ -27,7 +31,10 @@ Run as root from the tested staging directory, outside the paper job's scheduled
 
 ```bash
 set -eu
-systemctl show life-agent-api.service life-agent-worker.service -p ActiveState -p MainPID -p NRestarts
+if [ "$(hostname -s)" != ym-console-vm ]; then
+  echo "Deployment refused. Connect to ym-console-vm." >&2
+  exit 1
+fi
 systemctl list-timers --all trading-paper.timer trading-research.timer
 systemctl show trading-paper-job.service -p ActiveState -p Result
 test "$(systemctl show trading-paper-job.service -p ActiveState --value)" = inactive
@@ -50,9 +57,8 @@ systemctl is-active trading-paper-web.service trading-paper.timer trading-resear
 ss -lnt sport = :8817
 curl --retry 3 --retry-connrefused -fsS http://127.0.0.1:8817/fixture -o /dev/null
 curl -fsS http://127.0.0.1:8817/forward-iex -o /dev/null
-systemctl show life-agent-api.service life-agent-worker.service -p ActiveState -p MainPID -p NRestarts
 ```
 
-Compare the installed hash with the staged hash. Confirm port 8817 is loopback-only and Life Agent PIDs and restart counts match the pre-update values. After the next regular paper job, check `journalctl -u trading-paper-job.service -n 30 --no-pager` and review the forward dashboard. HTTP health confirms the page responds. The new forward result and its data date establish whether the scheduled run processed a completed session. An intent or fill depends on the exchange calendar, data coverage, and the pre-open decision.
+Compare the installed hash with the staged hash. Confirm port 8817 is loopback-only. After the next regular paper job, check `journalctl -u trading-paper-job.service -n 30 --no-pager` and review the forward dashboard. HTTP health confirms the page responds. The new forward result and its data date establish whether the scheduled run processed a completed session. An intent or fill depends on the exchange calendar, data coverage, and the pre-open decision.
 
 For rollback, repeat the atomic install and web restart using the printed backup file as the source. Leave SQLite state, credentials, and systemd units in place.

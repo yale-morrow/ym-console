@@ -43,3 +43,4 @@ Also at every fifth-chat checkpoint (or after major deployments if `git status -
 | 19 | 2026-12-12 - Astra 6-4 native Console Inbox and Scratchpad triage | |
 | 20 | 2026-12-12 - Azure Astra 6-3 and 6-4 deployment | Reviewed chats 16-20 and worktree hygiene. Azure 22e61cc verified, Jarvis cache warmed via /console/briefing. Repo CONTEXT.md absent. |
 | 21 | 2026-12-12 - Jarvis active inbox previews and Azure verification | |
+| 22 | 2026-12-12 - Astra 6-5 Azure deploy guard, Gemini and droplet retirement audit | |

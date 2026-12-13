@@ -1,7 +1,9 @@
 #!/bin/bash
 set -eu
-systemctl is-active life-agent-api.service life-agent-worker.service
-systemctl show life-agent-api.service life-agent-worker.service -p MainPID -p NRestarts
+if [ "$(hostname -s)" != ym-console-vm ]; then
+  echo "Deployment refused. Connect to ym-console-vm." >&2
+  exit 1
+fi
 free -m
 ss -lnt
 if ! id trading-paper >/dev/null 2>&1; then useradd --system --home-dir /var/lib/trading-paper --shell /usr/sbin/nologin trading-paper; fi
@@ -124,8 +126,31 @@ systemctl daemon-reload
 systemctl enable --now trading-paper-web.service trading-paper.timer trading-research.timer trading-cohort.timer
 systemctl start trading-research.service
 systemctl restart trading-paper-web.service
-curl --retry 3 --retry-connrefused -fsS http://127.0.0.1:8817/fixture | python3 -c 'import sys; b=sys.stdin.read(); assert all(x in b for x in ("fixture","939.64","964.81","Recent simulated fills")); print("Dashboard persisted values verified")'
+# Keep the active bearer credential out of command arguments and logs.
+python3 - "$(systemctl show trading-paper-web.service -p MainPID --value)" <<'PY'
+import sys
+import time
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+for attempt in range(6):
+    try:
+        entries = Path(f"/proc/{int(sys.argv[1])}/environ").read_bytes().split(b"\0")
+        env = dict(item.split(b"=", 1) for item in entries if b"=" in item)
+        token = env[b"CONSOLE_AUTH_TOKEN"].decode().strip()
+        if not token:
+            raise SystemExit("Missing console authentication")
+        request = Request("http://127.0.0.1:8817/fixture", headers={"Authorization": "Bearer " + token})
+        with urlopen(request, timeout=5) as response:
+            page = response.read().decode()
+        break
+    except (OSError, KeyError):
+        if attempt == 5:
+            raise SystemExit("Authenticated fixture check failed")
+        time.sleep(1)
+if not all(x in page for x in ("fixture", "939.64", "964.81", "Recent simulated fills")):
+    raise SystemExit("Unexpected fixture page")
+print("Dashboard persisted values verified")
+PY
 systemctl show trading-paper-web.service -p MemoryCurrent -p MemoryPeak
 systemctl list-timers --all trading-paper.timer trading-research.timer
-systemctl is-active life-agent-api.service life-agent-worker.service
-systemctl show life-agent-api.service life-agent-worker.service -p MainPID -p NRestarts

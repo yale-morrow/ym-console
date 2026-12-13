@@ -43,3 +43,8 @@ Base d8978e4 (the earlier 27 commits were deployed). This change is local on ast
 - Removed pageclip_connector.py and tests/test_pageclip_connector.py. Cleaned external_connectors.py, deploy_trading_paper.sh, AGENTS.md and OVERNIGHT_LOG.md. Updated ASTRA_FINDINGS.md.
 - Phase 1 passed 15 targeted tests. Phase 2 scoped HEAD plus inbox changes passed 152 tests and 98 subtests with py -3.12 -B -m pytest -q -p no:cacheprovider --tb=short. Scoped secret_guard clean.
 - Chromium with a temporary authenticated HTTP server and SQLite database passed capture, review, read, done, snooze, archive and width checks at 1366x800, 768x1024 and 390x844. No push or deploy.
+
+## Astra 6-5 · 2026-12-12
+- Pinned deployment to ym-console-vm before installer writes. Updated Azure ops references and verified the authenticated fixture probe separately. No installer run or restart on Azure. Droplet inspection was read-only.
+- Forced and ordinary authenticated Jarvis GETs both returned HTTP 200, offline, 11 words, identical text and as_of_utc across seconds. No actionable decisions. Direct Gemini probe returned HTTP 402 for prepaid credit.
+- Full pytest reproduced six known failures in scheduled history and research feed tests (154 passed, 98 subtests passed). Jarvis, inbox, watchdog and offload scope passed 31 tests and 12 subtests. Root guard flagged only ignored console.sqlite and paper.sqlite.
