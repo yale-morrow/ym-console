@@ -4,7 +4,10 @@ from collections import defaultdict, deque
 import hashlib
 import hmac
 from http.cookies import SimpleCookie
+import json
 import os
+from pathlib import Path
+import re
 import time
 from urllib.parse import urlparse
 
@@ -114,14 +117,68 @@ class AuthGuard:
         cur = int(time.time() if now is None else now)
         return exp >= cur
 
+    @staticmethod
+    def _slugify_device_id(value):
+        cleaned = re.sub(r"[^a-z0-9]+", "-", str(value or "").strip().lower()).strip("-")
+        return (cleaned or "device")[:40]
+
+    @staticmethod
+    def bearer_token(headers):
+        auth_hdr = str(headers.get("Authorization") or "").strip()
+        if auth_hdr.lower().startswith("bearer "):
+            return auth_hdr[7:].strip()
+        return ""
+
+    @classmethod
+    def load_device_token_hashes(cls):
+        """Return {device_id: sha256_hex} from YM_DEVICE_TOKENS_JSON or YM_DEVICE_TOKENS_FILE."""
+        raw = os.environ.get("YM_DEVICE_TOKENS_JSON", "").strip()
+        if not raw:
+            file_path = os.environ.get("YM_DEVICE_TOKENS_FILE", "").strip()
+            if file_path:
+                try:
+                    raw = Path(file_path).read_text(encoding="utf-8").strip()
+                except OSError:
+                    return {}
+        if not raw:
+            return {}
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        out = {}
+        for dev_id, digest in data.items():
+            slug = cls._slugify_device_id(dev_id)
+            hex_val = str(digest or "").strip().lower()
+            if slug and re.fullmatch(r"[0-9a-f]{64}", hex_val):
+                out[slug] = hex_val
+        return out
+
+    @classmethod
+    def match_device_token(cls, candidate):
+        """Return the matching device_id if candidate matches a scoped device token hash."""
+        cand = str(candidate or "").strip()
+        if not cand:
+            return ""
+        hashes = cls.load_device_token_hashes()
+        if not hashes:
+            return ""
+        actual_hex = hashlib.sha256(cand.encode("utf-8")).hexdigest()
+        matched = ""
+        for dev_id, expected_hex in hashes.items():
+            if hmac.compare_digest(actual_hex, expected_hex):
+                matched = dev_id
+        return matched
+
     @classmethod
     def is_request_authenticated(cls, headers, *, now=None):
         if not cls.is_enabled():
             return True
-        auth_hdr = str(headers.get("Authorization") or "").strip()
-        if auth_hdr.lower().startswith("bearer "):
-            if cls.verify_token(auth_hdr[7:].strip()):
-                return True
+        tok = cls.bearer_token(headers)
+        if tok and cls.verify_token(tok):
+            return True
         raw_cookie = str(headers.get("Cookie") or "")
         if raw_cookie:
             jar = SimpleCookie()

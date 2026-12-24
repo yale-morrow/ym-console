@@ -4,6 +4,7 @@ from contextlib import closing
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 import json
+import math
 from pathlib import Path
 import re
 import sqlite3
@@ -293,6 +294,23 @@ DEFAULT_TILES = (
         config={"hydrate": "device", "device_id": "laptop"},
     ),
     ConsoleTile(
+        tile_id="ym-sanctum",
+        title="YM-Sanctum",
+        subtitle="iMac 27\" · Arch Linux LTS",
+        category="device",
+        kind="metric",
+        target_page="",
+        storage_label="Arch Linux",
+        schedule_label="Heartbeat",
+        status="standby",
+        metric_label="Role",
+        metric_value="SANCTUM",
+        detail_text="Live iMac CPU, RAM, ZRAM, disk, thermal, and service telemetry over Tailscale.",
+        pinned=False,
+        sort_order=94,
+        config={"hydrate": "device", "device_id": "ym-sanctum"},
+    ),
+    ConsoleTile(
         tile_id="ssh-tunnel-net",
         title="Tailscale HTTPS",
         subtitle="Private Tailnet · Zero Public Ports",
@@ -521,6 +539,7 @@ class TileStore:
             FleetSyncStore(db).init_tables()
             self._migrate_fit_schema(db)
             self._migrate_device_tiles(db)
+            self._migrate_device_extended_schema(db)
             self._migrate_cloud_tiles(db)
             if not db.execute("SELECT value FROM meta WHERE key = 'watchlist_seeded'").fetchone():
                 now_iso = _utc_now_iso()
@@ -726,7 +745,7 @@ class TileStore:
                     (json.dumps(cfg), _utc_now_iso()),
                 )
         for tile in DEFAULT_TILES:
-            if tile.tile_id in ("local-rtx3070", "laptop-node"):
+            if tile.tile_id in ("local-rtx3070", "laptop-node", "ym-sanctum"):
                 db.execute(
                     """INSERT OR IGNORE INTO tiles
                        (tile_id, title, subtitle, category, kind, target_page, storage_label,
@@ -787,6 +806,31 @@ class TileStore:
             return f"{hrs}h ago"
         return f"{hrs // 24}d ago"
 
+    @staticmethod
+    def _migrate_device_extended_schema(db):
+        """Idempotently add extended Linux telemetry columns to existing devices_v1 tables."""
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='devices_v1'").fetchone():
+            return
+        existing = {row[1] for row in db.execute("PRAGMA table_info(devices_v1)").fetchall()}
+        additions = (
+            ("kernel_version", "TEXT NOT NULL DEFAULT ''"),
+            ("cpu_temp_c", "REAL"),
+            ("swap_used_gb", "REAL"),
+            ("swap_total_gb", "REAL"),
+            ("zram_json", "TEXT NOT NULL DEFAULT '{}'"),
+            ("home_disk_free_gb", "REAL"),
+            ("home_disk_total_gb", "REAL"),
+            ("disk_health", "TEXT NOT NULL DEFAULT ''"),
+            ("disk_temp_c", "REAL"),
+            ("services_json", "TEXT NOT NULL DEFAULT '{}'"),
+            ("gpu_accelerated", "INTEGER"),
+            ("opengl_version", "TEXT NOT NULL DEFAULT ''"),
+            ("poll_mode", "TEXT NOT NULL DEFAULT ''"),
+        )
+        for col, ddl in additions:
+            if col not in existing:
+                db.execute(f"ALTER TABLE devices_v1 ADD COLUMN {col} {ddl}")
+
     @classmethod
     def _read_devices(cls, db, *, now=None, history_limit=40, device_id=None):
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='devices_v1'").fetchone():
@@ -821,6 +865,18 @@ class TileStore:
                 item["dev_ports"] = json.loads(item.pop("dev_ports_json", "[]") or "[]")
             except ValueError:
                 item["dev_ports"] = []
+            try:
+                parsed_zram = json.loads(item.pop("zram_json", "{}") or "{}")
+                item["zram"] = parsed_zram if isinstance(parsed_zram, dict) else {}
+            except ValueError:
+                item["zram"] = {}
+            try:
+                parsed_services = json.loads(item.pop("services_json", "{}") or "{}")
+                item["services"] = parsed_services if isinstance(parsed_services, dict) else {}
+            except ValueError:
+                item["services"] = {}
+            if item.get("gpu_accelerated") is not None:
+                item["gpu_accelerated"] = bool(item["gpu_accelerated"])
             hist_rows = db.execute(
                 """SELECT recorded_utc, cpu_pct, ram_used_gb, gpu_util_pct, gpu_temp_c
                    FROM device_history_v1 WHERE device_id = ?
@@ -840,6 +896,11 @@ class TileStore:
         self.initialize()
         with closing(self._connect(readonly=True)) as db:
             return FleetSyncStore(db).get_focus()
+
+    def list_focus_events(self, *, start_utc=None, end_utc=None, limit=500):
+        self.initialize()
+        with closing(self._connect(readonly=True)) as db:
+            return FleetSyncStore(db).list_focus_events(start_utc=start_utc, end_utc=end_utc, limit=limit)
 
     def set_focus(self, payload):
         if not isinstance(payload, dict) or not isinstance(payload.get("enabled"), bool):
@@ -876,14 +937,38 @@ class TileStore:
         vram_tot = int(p["gpu_vram_total_mb"]) if p.get("gpu_vram_total_mb") is not None else None
         disk_free = round(float(p.get("disk_free_gb") or 0.0), 1)
         disk_total = round(float(p.get("disk_total_gb") or 0.0), 1)
+
+        def opt_float(name):
+            val = p.get(name)
+            if val is None or val == "":
+                return None
+            num = float(val)
+            if not math.isfinite(num):
+                raise ValueError(f"{name} must be a finite number")
+            return round(num, 2)
+
+        cpu_temp = opt_float("cpu_temp_c")
+        swap_used = opt_float("swap_used_gb")
+        swap_total = opt_float("swap_total_gb")
+        home_free = opt_float("home_disk_free_gb")
+        home_total = opt_float("home_disk_total_gb")
+        disk_temp = opt_float("disk_temp_c")
+        zram = p.get("zram") if isinstance(p.get("zram"), dict) else {}
+        services = p.get("services") if isinstance(p.get("services"), dict) else {}
+        clean_services = {str(k)[:60]: str(v)[:24] for k, v in list(services.items())[:24]}
+        gpu_accel = None if p.get("gpu_accelerated") is None else int(bool(p.get("gpu_accelerated")))
         with closing(self._connect()) as db, db:
             db.execute(
                 """INSERT INTO devices_v1
                    (device_id, hostname, role, os_name, tailscale_ip, cpu_pct, ram_used_gb,
                     ram_total_gb, gpu_name, gpu_util_pct, gpu_temp_c, gpu_vram_used_mb,
                     gpu_vram_total_mb, disk_free_gb, disk_total_gb, uptime_hours,
-                    top_processes_json, dev_ports_json, last_seen_utc)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    top_processes_json, dev_ports_json, last_seen_utc,
+                    kernel_version, cpu_temp_c, swap_used_gb, swap_total_gb, zram_json,
+                    home_disk_free_gb, home_disk_total_gb, disk_health, disk_temp_c,
+                    services_json, gpu_accelerated, opengl_version, poll_mode)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(device_id) DO UPDATE SET
                      hostname = excluded.hostname,
                      role = excluded.role,
@@ -902,7 +987,20 @@ class TileStore:
                      uptime_hours = excluded.uptime_hours,
                      top_processes_json = excluded.top_processes_json,
                      dev_ports_json = excluded.dev_ports_json,
-                     last_seen_utc = excluded.last_seen_utc""",
+                     last_seen_utc = excluded.last_seen_utc,
+                     kernel_version = excluded.kernel_version,
+                     cpu_temp_c = excluded.cpu_temp_c,
+                     swap_used_gb = excluded.swap_used_gb,
+                     swap_total_gb = excluded.swap_total_gb,
+                     zram_json = excluded.zram_json,
+                     home_disk_free_gb = excluded.home_disk_free_gb,
+                     home_disk_total_gb = excluded.home_disk_total_gb,
+                     disk_health = excluded.disk_health,
+                     disk_temp_c = excluded.disk_temp_c,
+                     services_json = excluded.services_json,
+                     gpu_accelerated = excluded.gpu_accelerated,
+                     opengl_version = excluded.opengl_version,
+                     poll_mode = excluded.poll_mode""",
                 (
                     dev_id,
                     str(p.get("hostname") or dev_id)[:60],
@@ -923,6 +1021,19 @@ class TileStore:
                     json.dumps(procs[:12]),
                     json.dumps(ports[:16]),
                     stamp,
+                    str(p.get("kernel_version") or "")[:40],
+                    cpu_temp,
+                    swap_used,
+                    swap_total,
+                    json.dumps(zram),
+                    home_free,
+                    home_total,
+                    str(p.get("disk_health") or "")[:24],
+                    disk_temp,
+                    json.dumps(clean_services),
+                    gpu_accel,
+                    str(p.get("opengl_version") or "")[:40],
+                    str(p.get("poll_mode") or "")[:16],
                 ),
             )
             db.execute(

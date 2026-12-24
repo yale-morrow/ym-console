@@ -6,6 +6,7 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from html import escape
 import json
+import math
 import re
 from pathlib import Path
 import sqlite3
@@ -70,11 +71,18 @@ def sync_news(path, request):
         try:
             for _ in range(5):
                 result = request("data", "/v1beta1/news", params)
+                if not isinstance(result, dict) or not isinstance(result.get("news"), list):
+                    raise ValueError("Invalid news response")
                 for story in result["news"]:
+                    if not isinstance(story, dict):
+                        raise ValueError("Invalid news story entry")
                     symbols = [symbol for symbol in tracked if symbol in story["symbols"]]
                     url = story["url"]
                     if symbols and urlsplit(url).scheme == "https" and urlsplit(url).hostname:
-                        published = datetime.fromisoformat(story["created_at"]).astimezone(timezone.utc)
+                        created_dt = datetime.fromisoformat(story["created_at"])
+                        if created_dt.tzinfo is None:
+                            raise ValueError("News timestamp must include a time zone")
+                        published = created_dt.astimezone(timezone.utc)
                         story_ids[url] = story.get("id")
                         stories[url] = (published.isoformat(), story["source"], story["headline"], url, symbols)
                 token = result.get("next_page_token")
@@ -83,13 +91,29 @@ def sync_news(path, request):
                 params["page_token"] = token
             snapshots = request("data", "/v2/stocks/snapshots",
                                 {"symbols": ",".join(tracked), "feed": "iex"})
+            if not isinstance(snapshots, dict):
+                raise ValueError("Invalid snapshots response")
             for symbol in tracked:
-                snapshot = snapshots.get(symbol) or {}
+                snapshot = snapshots.get(symbol)
+                if snapshot is None:
+                    continue
+                if not isinstance(snapshot, dict):
+                    raise ValueError(f"Invalid snapshot for {symbol}")
                 current = snapshot.get("dailyBar") or {}
                 previous = snapshot.get("prevDailyBar") or {}
-                if current.get("c") and previous.get("c") and current["t"] > previous["t"]:
-                    moves[symbol] = (100 * (float(current["c"]) / float(previous["c"]) - 1),
-                                     current["t"][:10])
+                if not isinstance(current, dict) or not isinstance(previous, dict):
+                    raise ValueError(f"Invalid bar payload for {symbol}")
+                cur_raw = current.get("c")
+                prev_raw = previous.get("c")
+                if cur_raw is not None and prev_raw is not None:
+                    cur_c = float(cur_raw)
+                    prev_c = float(prev_raw)
+                    if not (math.isfinite(cur_c) and math.isfinite(prev_c) and cur_c > 0 and prev_c > 0):
+                        raise ValueError(f"Invalid bar close price for {symbol}")
+                    cur_t = str(current.get("t") or "")
+                    prev_t = str(previous.get("t") or "")
+                    if cur_t and prev_t and cur_t > prev_t:
+                        moves[symbol] = (100 * (cur_c / prev_c - 1), cur_t[:10])
             latest = sorted(stories.values(), reverse=True)[:50]
             stamp = now.isoformat()
             with db:
@@ -195,7 +219,7 @@ def sync_usaspending(path, now=None):
     stamp = now.isoformat(timespec="seconds")
     added = 0
     error = None
-    results = []
+    validated_rows = []
     try:
         req = Request(
             "https://api.usaspending.gov/api/v2/search/spending_by_award/",
@@ -203,9 +227,32 @@ def sync_usaspending(path, now=None):
             headers={"Content-Type": "application/json", "User-Agent": "TradingResearch/1.0"},
         )
         with urlopen(req, timeout=15) as resp:
-            results = json.loads(resp.read(1_000_000).decode("utf-8")).get("results") or []
+            decoded = json.loads(resp.read(1_000_000).decode("utf-8"))
+        if not isinstance(decoded, dict) or not isinstance(decoded.get("results"), list):
+            raise ValueError("Invalid USAspending payload")
+        raw_results = decoded["results"]
+        for row in raw_results:
+            if not isinstance(row, dict):
+                raise ValueError("Invalid USAspending award row")
+            raw_amt = row.get("Award Amount")
+            amt = float(0 if raw_amt is None else raw_amt)
+            if not math.isfinite(amt):
+                raise ValueError("Non-finite USAspending Award Amount")
+            recip = str(row.get("Recipient Name") or "").upper()
+            syms = [sym for key, sym in USASPENDING_RECIPIENTS.items() if key in recip]
+            award_id = str(row.get("Award ID") or "").strip()
+            if not syms or not award_id:
+                continue
+            desc = str(row.get("Description") or "Federal contract award").strip()[:120]
+            title = f"{syms[0]} federal award ${amt:,.0f}: {desc}"
+            url = f"https://www.usaspending.gov/search/?hash={award_id}"
+            raw_start = str(row.get("Start Date") or "").strip()
+            pub = f"{raw_start}T12:00:00+00:00" if raw_start else None
+            validated_rows.append((url, title, pub, syms, award_id))
     except (OSError, ValueError, TypeError) as exc:
         error = str(exc)
+        validated_rows = []
+        raw_results = []
 
     with closing(sqlite3.connect(path, timeout=15)) as db, db:
         research_history.initialize(db)
@@ -213,27 +260,18 @@ def sync_usaspending(path, now=None):
             source TEXT PRIMARY KEY, checked TEXT NOT NULL, last_success TEXT,
             error TEXT, entries INTEGER NOT NULL
         )""")
-        for row in results:
-            recip = str(row.get("Recipient Name") or "").upper()
-            syms = [sym for key, sym in USASPENDING_RECIPIENTS.items() if key in recip]
-            award_id = str(row.get("Award ID") or "").strip()
-            if not syms or not award_id:
-                continue
-            amt = float(row.get("Award Amount") or 0)
-            desc = str(row.get("Description") or "Federal contract award").strip()[:120]
-            title = f"{syms[0]} federal award ${amt:,.0f}: {desc}"
-            url = f"https://www.usaspending.gov/search/?hash={award_id}"
-            pub = str(row.get("Start Date") or end_day) + "T12:00:00+00:00"
-            if research_history.record(db, "USAspending contracts", url, "USAspending.gov", title, pub, stamp, syms, award_id):
-                added += 1
+        if error is None:
+            for url, title, pub, syms, award_id in validated_rows:
+                if research_history.record(db, "USAspending contracts", url, "USAspending.gov", title, pub, stamp, syms, award_id):
+                    added += 1
         db.execute(
             """INSERT INTO checks VALUES (?, ?, ?, ?, ?)
                ON CONFLICT(source) DO UPDATE SET checked=excluded.checked,
                last_success=coalesce(excluded.last_success, checks.last_success),
                error=excluded.error, entries=excluded.entries""",
-            ("USAspending contracts", stamp, stamp if error is None else None, error, len(results)),
+            ("USAspending contracts", stamp, stamp if error is None else None, error, len(raw_results)),
         )
-    print(f"USAspending contracts: {error if error else f'{len(results)} seen, {added} new'}", flush=True)
+    print(f"USAspending contracts: {error if error else f'{len(raw_results)} seen, {added} new'}", flush=True)
     return 1 if error else 0
 
 
@@ -259,7 +297,8 @@ def page(path):
         capture = db.execute(
             "SELECT started FROM research_capture_v1 WHERE delivery='Alpaca news'"
         ).fetchone() if has_history else None
-        checks = db.execute("SELECT * FROM checks ORDER BY source").fetchall()
+        has_checks = db.execute("SELECT 1 FROM sqlite_master WHERE name='checks'").fetchone()
+        checks = db.execute("SELECT * FROM checks ORDER BY source").fetchall() if has_checks else []
         has_news = db.execute("SELECT 1 FROM sqlite_master WHERE name='market_news'").fetchone()
         news = db.execute("SELECT last_success,error,payload FROM market_news").fetchone() if has_news else None
         has_tracker = db.execute("SELECT 1 FROM sqlite_master WHERE name='tracked_symbols'").fetchone()

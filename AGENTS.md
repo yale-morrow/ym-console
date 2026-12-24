@@ -44,3 +44,13 @@ Also at every fifth-chat checkpoint (or after major deployments if `git status -
 | 20 | 2026-12-12 - Azure Astra 6-3 and 6-4 deployment | Reviewed chats 16-20 and worktree hygiene. Azure 22e61cc verified, Jarvis cache warmed via /console/briefing. Repo CONTEXT.md absent. |
 | 21 | 2026-12-12 - Jarvis active inbox previews and Azure verification | |
 | 22 | 2026-12-12 - Astra 6-5 Azure deploy guard, Gemini and droplet retirement audit | |
+| 23 | 2026-12-12 - Five immersive YM Console overhaul prototypes and comparison gallery | |
+| 24 | 2026-12-12 (99a03299) - Wire Jarvis to Desktop Ollama (qwen2.5:3b) on ym-console-vm | |
+| 25 | 2026-12-19 - Desktop and iMac rebuild preparation and research recovery | Reviewed chats 21-25. Verified laptop SSH access to desktop and Azure, separate research backup and repository hygiene. No staged files. |
+| 26 | 2026-12-21 - Late 2013 iMac Arch Linux and installer USB assessment | |
+| 27 | 2026-12-22 (dc73d355) - Project YM-Sanctum Linux telemetry, systemd, XFCE, and SSH automation | |
+| 28 | 2026-12-22 (a380ff0a) - Independent YM infrastructure audit and PowerShell toolkit review | |
+| 29 | 2026-12-22 - Sanctum renovation AGY background session preparation | |
+| 30 | 2026-12-23 - Atlas downtime and wake summary | Reviewed chats 26-30, ignore rules and staged/untracked scan. Local browser checks passed. |
+| 31 | 2026-12-23 (6c5d7dc6) - Dell Latitude E5570 SSH setup and Ethernet triage for YM Sanctum | |
+| 32 | 2026-12-23 (2e001222) - Day Replay Flight Recorder timeline view and focus_events log | |

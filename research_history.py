@@ -92,6 +92,10 @@ def record(db, delivery, url, publisher, title, published, seen, symbols=(), ups
         ).fetchone()
         if existing:
             key = existing[0]
+    already_present = db.execute(
+        "SELECT 1 FROM research_items_v1 WHERE delivery=? AND item_key=?",
+        (delivery, key),
+    ).fetchone() is not None
     db.execute("""INSERT INTO research_items_v1 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(delivery, item_key) DO UPDATE SET
             upstream_id=coalesce(excluded.upstream_id,research_items_v1.upstream_id),
@@ -103,6 +107,7 @@ def record(db, delivery, url, publisher, title, published, seen, symbols=(), ups
         (delivery, key, VERSION, observed.isoformat(),
          *assessment(delivery, publisher, title, url, symbols, publication, observed),
          "Not assessed", "Not assessed"))
+    return not already_present
 
 
 def migrate(db):

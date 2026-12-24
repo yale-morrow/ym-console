@@ -26,8 +26,10 @@ import external_connectors
 import fit_oracle
 import hub_ui
 import hypothesis_lab
+import jarvis_briefing
 import ops_report
 import paper_cohort
+import replay_timeline
 import trading_research
 import watchlist_service
 
@@ -206,12 +208,19 @@ def forward(path, now, rows, sessions, source, actions=(), provenance=None, star
     """Publish each completed session once, and persist the next opening decision."""
     safe_now = now()
     with closing(connect(path)) as db:
-        completed = {}
-        for key, payload in db.execute("SELECT id, payload FROM runs WHERE source=? AND status='success'", (source,)):
-            completed[key.rsplit("/", 1)[-1]] = json.loads(payload)
-        if completed:
-            last_day = max(completed)
-            last_result = completed[last_day]
+        completed = set()
+        latest_row = None
+        for key, day in db.execute(
+            "SELECT id, data_day FROM runs WHERE source=? AND status='success' ORDER BY data_day ASC, id ASC",
+            (source,),
+        ):
+            session_day = day or key.rsplit("/", 1)[-1]
+            completed.add(session_day)
+            latest_row = (session_day, key)
+        if latest_row is not None:
+            last_day, last_key = latest_row
+            payload = db.execute("SELECT payload FROM runs WHERE id=?", (last_key,)).fetchone()[0]
+            last_result = json.loads(payload)
             current_bars = [list(row) for row in rows if row[0] <= last_day]
             current_actions = [list(action) for action in actions if action[2] <= last_day]
             if current_bars != last_result["bars"] or current_actions != last_result["actions"]:
@@ -479,6 +488,39 @@ def _cloud_stack_status():
     }
 
 
+def _dashboard_jobs(data_dir, backup_dir):
+    """Expose evidence of local copies and runner results, never paths or raw reports."""
+    jobs = {}
+    try:
+        for archive in sorted(backup_dir.glob("console_*.sqlite.gz"), reverse=True):
+            stamp = archive.name.removeprefix("console_").removesuffix(".sqlite.gz")
+            try:
+                when = datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+                if when > datetime.now(timezone.utc):
+                    continue
+                if all((backup_dir / f"{db}_{stamp}.sqlite.gz{suffix}").stat().st_size > 0
+                       for db in ("console", "paper") for suffix in ("", ".sha256")):
+                    jobs["backup_utc"] = when.isoformat()
+                    break
+            except (OSError, ValueError):
+                continue
+    except OSError:
+        pass
+    run = jarvis_briefing.read_job_receipts(data_dir).get("offload", {})
+    if run.get("status") in ("queued", "running", "stalled", "failed", "completed"):
+        jobs["offload"] = run["status"].capitalize()
+    elif run.get("overall_gatekeeper_verdict") in ("PASS", "HOLD_RESEARCH"):
+        jobs["offload"] = "Report available"
+    if "offload" in jobs:
+        try:
+            stamp = datetime.fromisoformat(run.get("generated_utc", ""))
+            if stamp.tzinfo:
+                jobs["offload_utc"] = stamp.astimezone(timezone.utc).isoformat()
+        except (TypeError, ValueError, OverflowError):
+            pass
+    return jobs
+
+
 def make_handler(path):
     store = console_store.TileStore(Path(path).with_name("console.sqlite"))
     try:
@@ -493,6 +535,8 @@ def make_handler(path):
 
     def _full_console_state():
         state = store.get_state()
+        state["jobs"] = _dashboard_jobs(store.db_path.parent, Path(os.environ.get(
+            "YM_CONSOLE_BACKUP_DIR", "/var/backups/trading-paper")))
         state["external"] = connector_hub.collect_live_snapshot()
         state["cloud_stack"] = _cloud_stack_status()
         state["fit_oracle"] = fit_oracle.FitOracle.status()
@@ -570,12 +614,22 @@ def make_handler(path):
                 "", "hub", "fit", "eod", "fixture", "forward-fixture", "historical-iex",
                 "forward-iex", "research", "cohorts", "lab", "ops", "health",
                 "summary", "console/state", "console/briefing", "console/fit/export", "console/fit/summary",
-                "console/focus", "api/briefing/jarvis", "api/inbox",
+                "console/focus", "api/briefing/jarvis", "api/inbox", "api/replay",
             )
+            asset = hub_ui.SANCTUM_ASSETS.get(source)
+            if asset is not None:
+                if not self._require_auth():
+                    return
+                filename, mime = asset
+                try:
+                    content = filename.read_bytes()
+                except OSError:
+                    return self.send_error(404)
+                return self._send_bytes(200, mime, content)
             if source not in allowed:
                 self.send_error(404)
                 return
-            json_gets = ("api/inbox", "api/briefing/jarvis", "console/state", "console/briefing", "console/fit/summary", "console/fit/export", "console/focus", "health", "summary")
+            json_gets = ("api/inbox", "api/briefing/jarvis", "api/replay", "console/state", "console/briefing", "console/fit/summary", "console/fit/export", "console/focus", "health", "summary")
             if not self._require_auth(is_json=(source in json_gets)):
                 return
             content_type = "text/html; charset=utf-8"
@@ -589,6 +643,26 @@ def make_handler(path):
                         return self._send_json(400, {"ok": False, "error": str(exc)})
                     counts = store.get_inbox_jarvis_snapshot()["counts"]
                     return self._send_json(200, {"ok": True, "items": items, "counts": counts})
+                if source == "api/replay":
+                    try:
+                        days_arg = query.get("days", ["1"])[0]
+                        date_arg = (query.get("date", [""])[0] or "").strip() or None
+                        tz_arg = query.get("tz_offset_min", ["0"])[0]
+                        jobs = _dashboard_jobs(
+                            store.db_path.parent,
+                            Path(os.environ.get("YM_CONSOLE_BACKUP_DIR", "/var/backups/trading-paper")),
+                        )
+                        payload = replay_timeline.build_replay(
+                            store.db_path,
+                            Path(path),
+                            days=days_arg,
+                            end_date=date_arg,
+                            tz_offset_min=tz_arg,
+                            jobs=jobs,
+                        )
+                    except ValueError as exc:
+                        return self._send_json(400, {"ok": False, "error": str(exc)})
+                    return self._send_json(200, payload)
                 if source in ("hub", "fit"):
                     body = hub_ui.render_hub_html(
                         ops_report.collect_report(path),
@@ -791,6 +865,30 @@ def make_handler(path):
             if source == "auth/logout":
                 self._send_json(200, {"ok": True}, extra_headers={"Set-Cookie": auth_guard.AuthGuard.clear_session_cookie()})
                 return
+            if source == "console/device/heartbeat":
+                scoped_device_id = ""
+                if not auth_guard.AuthGuard.is_request_authenticated(self.headers):
+                    scoped_device_id = auth_guard.AuthGuard.match_device_token(
+                        auth_guard.AuthGuard.bearer_token(self.headers)
+                    )
+                    if not scoped_device_id:
+                        self._send_json(401, {"ok": False, "error": "Authentication required"})
+                        return
+                try:
+                    payload = self._read_json_body()
+                    if scoped_device_id:
+                        req_dev_id = console_store._slugify(
+                            str(payload.get("device_id") or payload.get("hostname") or "device")
+                        )[:40]
+                        if req_dev_id != scoped_device_id:
+                            self._send_json(403, {"ok": False, "error": "Device token does not match device_id"})
+                            return
+                    self._send_json(200, store.sync_device_heartbeat(payload))
+                except ValueError as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except (sqlite3.Error, OSError) as exc:
+                    self._send_json(503, {"ok": False, "error": str(exc)})
+                return
             if not self._require_auth(is_json=True):
                 return
             if source in ("console/ask", "console/fit/ask", "console/fit/parse"):
@@ -956,11 +1054,14 @@ def _start_auto_sync(path, interval_seconds=55):
     return thread
 
 
+class DashboardServer(ThreadingHTTPServer):
+    # Each open dashboard can request several same-origin assets and APIs together.
+    request_queue_size = 32
+
+
 def serve(path, port):
     _start_auto_sync(path)
-    ThreadingHTTPServer.allow_reuse_address = True
-    ThreadingHTTPServer.daemon_threads = True
-    ThreadingHTTPServer(("127.0.0.1", port), make_handler(path)).serve_forever()
+    DashboardServer(("127.0.0.1", port), make_handler(path)).serve_forever()
 
 
 if __name__ == "__main__":

@@ -1,10 +1,39 @@
-"""True-black Vignelli OS console backed by /summary and /console/state."""
+"""The Sanctum dashboard backed by the Console, Jarvis and paper APIs."""
 
 from html import escape
 import json
+from pathlib import Path
 
 import console_store
 import fit_analytics
+
+
+# Only these first-party scripts, styles, images and fonts can be served.
+# The gallery and its offline fixtures are deliberately outside this list.
+_TEMPLATES = Path(__file__).resolve().parent / "templates"
+_SHARED = _TEMPLATES / "overhaul_concepts" / "assets"
+SANCTUM_ASSETS = {
+    "sanctum/" + name: (_SHARED / name, content_type)
+    for name, content_type in (
+        ("ym.svg", "image/svg+xml"),
+        ("base.css", "text/css"),
+        ("fonts.css", "text/css"),
+        ("sanctum.css", "text/css"),
+        ("icons.js", "text/javascript"),
+        ("environments/sanctum.webp", "image/webp"),
+        ("environments/reservoir.webp", "image/webp"),
+        ("fonts/dm-sans-latin-wght-normal.woff2", "font/woff2"),
+        ("fonts/newsreader-latin-wght-normal.woff2", "font/woff2"),
+        ("fonts/geist-latin-wght-normal.woff2", "font/woff2"),
+        ("fonts/ibm-plex-mono-latin-400-normal.woff2", "font/woff2"),
+        ("fonts/ibm-plex-mono-latin-600-normal.woff2", "font/woff2"),
+        ("fonts/barlow-condensed-latin-600-normal.woff2", "font/woff2"),
+    )
+}
+SANCTUM_ASSETS.update({
+    "sanctum/console.css": (_TEMPLATES / "sanctum" / "console.css", "text/css"),
+    "sanctum/console.js": (_TEMPLATES / "sanctum" / "console.js", "text/javascript"),
+})
 
 
 class VignelliTheme:
@@ -26,38 +55,6 @@ class VignelliTheme:
   .mono{font-family:'JetBrains Mono','Cascadia Mono',Consolas,monospace;font-variant-numeric:tabular-nums}
   .caps{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
 
-  .os-shell{display:grid;grid-template-columns:232px minmax(0,1fr);height:100vh;overflow:hidden;background:var(--bg)}
-  .os-rail{background:var(--bg);border-right:1px solid var(--rule-hard);display:flex;flex-direction:column;justify-content:space-between;padding:12px 12px 10px;gap:10px;overflow-y:auto}
-  .rail-top{display:flex;flex-direction:column;gap:12px}
-  .rail-brand{display:flex;flex-direction:column;gap:8px;padding-bottom:10px;border-bottom:2px solid var(--ink)}
-  .rail-brand h1{margin:0;font-size:14px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;cursor:pointer}
-  .rail-sec{display:flex;flex-direction:column;gap:5px}
-
-  .os-tabs{display:flex;flex-direction:column;gap:4px}
-  .tab-btn,.os-btn,.cat-btn{appearance:none;border:1px solid var(--rule-hard);background:var(--cell);color:var(--dim);padding:7px 9px;font:10.5px/1.15 'JetBrains Mono','Cascadia Mono',Consolas,monospace;font-weight:700;letter-spacing:.05em;text-transform:uppercase;cursor:pointer;transition:border-color .12s,color .12s,background .12s;text-decoration:none;display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;text-align:left}
-  .tab-btn:hover,.os-btn:hover,.cat-btn:hover{border-color:var(--ink);color:var(--ink)}
-  .tab-btn.active,.cat-btn.active{border-color:var(--amber);background:#120e05;color:var(--amber)}
-  .os-btn.primary{border-color:var(--amber);color:var(--amber);justify-content:center}
-  .os-btn.danger{border-color:var(--red);color:var(--red);justify-content:center}
-
-  .nav-drop{display:flex;flex-direction:column}
-  .nav-menu{display:none;flex-direction:column;border:1px solid var(--rule-hard);border-top:0;background:var(--bg)}
-  .nav-drop.open .nav-menu{display:flex}
-  .nav-item{appearance:none;border:0;border-bottom:1px solid var(--rule);background:var(--bg);color:var(--dim);padding:6px 10px 6px 14px;text-align:left;font:10px/1.2 'JetBrains Mono','Cascadia Mono',Consolas,monospace;font-weight:700;letter-spacing:.05em;text-transform:uppercase;cursor:pointer;text-decoration:none;display:flex;justify-content:space-between;align-items:center;gap:8px}
-  .nav-item:last-child{border-bottom:0}
-  .nav-item:hover{background:var(--cell-2);color:var(--ink)}
-  .nav-item.active{color:var(--amber);background:#120e05}
-
-  .cat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
-  .cat-btn{padding:5px 7px;font-size:9.5px;justify-content:center}
-  .cat-btn.span-2{grid-column:1 / -1}
-
-  .rail-foot{display:flex;flex-direction:column;gap:7px;padding-top:10px;border-top:1px solid var(--rule-hard)}
-  .pager-group{display:grid;grid-template-columns:auto 1fr auto;align-items:center;border:1px solid var(--rule-hard);background:var(--cell)}
-  .pager-group button{appearance:none;border:0;background:transparent;color:var(--dim);padding:6px 8px;font:10px/1 'JetBrains Mono',monospace;font-weight:700;cursor:pointer}
-  .pager-group button:hover{color:var(--amber);background:var(--cell-2)}
-  .pager-group span{padding:6px 6px;border-left:1px solid var(--rule);border-right:1px solid var(--rule);font:10px/1 'JetBrains Mono',monospace;color:var(--ink);letter-spacing:.05em;text-transform:uppercase;text-align:center}
-
   .status-pill{padding:5px 8px;border:1px solid var(--rule-hard);background:var(--cell-2);font-size:10px;font-weight:700;letter-spacing:.06em;text-align:center}
   .status-pill.ok{border-color:var(--green);color:var(--green)}
   .status-pill.bad{border-color:var(--red);color:var(--red)}
@@ -78,7 +75,6 @@ class VignelliTheme:
 
   .view{display:none;flex:1;min-height:0;overflow-y:auto}
   .view.active{display:block;animation:pageTurn .14s ease-out}
-  #view-home.active{display:flex;flex-direction:column;overflow:hidden}
   @keyframes pageTurn{from{opacity:.35;transform:translateX(8px)}to{opacity:1;transform:translateX(0)}}
 
   .view-single{padding:16px;display:flex;flex-direction:column;gap:12px;max-width:1680px;margin:0 auto}
@@ -250,17 +246,6 @@ class VignelliTheme:
   .fit-lock-btn{appearance:none;border:1px solid var(--rule-hard);background:var(--bg);color:var(--dim);padding:1px 5px;font:9.5px/1.2 'JetBrains Mono',monospace;font-weight:700;cursor:pointer}
   .fit-lock-btn.active,.fit-lock-btn:hover{border-color:var(--amber);color:var(--amber);background:#120e05}
 
-  .brief-bar{display:none;flex-direction:column;gap:6px;padding:9px 12px;border-bottom:1px solid var(--amber);background:#07080b;font:11px/1.4 'JetBrains Mono',monospace}
-  .brief-bar.open{display:flex;animation:pageTurn .14s ease-out;max-height:38vh;overflow:auto;flex-shrink:0}
-  #jarvis-banner{flex-shrink:0;min-width:0}
-  .jarvis-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:1px;background:var(--rule-hard)}
-  .jarvis-call{padding:8px;background:var(--bg);overflow-wrap:anywhere}
-  .jarvis-call strong{color:var(--amber)}
-  .jarvis-call p{margin:4px 0;color:var(--ink)}
-  .jarvis-call button{margin:4px 6px 0 0}
-  .jarvis-footer{margin-top:6px;overflow-wrap:anywhere}
-  .home-strip{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:6px 14px;border-bottom:1px solid var(--rule-hard);background:var(--bg);flex-shrink:0}
-  .focus-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
   #focus-toggle[aria-pressed="true"]{border-color:var(--amber);color:var(--amber)}
   #focus-toggle:disabled{opacity:.55;cursor:default}
   .zyte-list,.cloud-stack{list-style:none;margin:0;padding:0}
@@ -309,9 +294,6 @@ class VignelliTheme:
     .fit-act-scroll{max-height:320px}
   }
   @media(max-width:1100px){
-    .os-shell{grid-template-columns:minmax(0,1fr);height:auto;overflow:auto}
-    .os-rail{border-right:0;border-bottom:1px solid var(--rule-hard)}
-    .os-main{height:auto;overflow:visible}
     .tile-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(205px,auto)}
     .split-even,.form-grid,.oracle-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
     .form-grid.fit-4{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -434,61 +416,104 @@ class ConsoleHtmlBuilder:
             f'</div>'
         )
 
-    def render_rail(self):
+    @staticmethod
+    def render_shell():
         return """
-<aside class="os-rail">
-  <div class="rail-top">
-    <div class="rail-brand">
-      <h1 id="os-brand" title="Return to OS Home (H)">YM // Console</h1>
-      <div id="sys-pill" class="status-pill mono ok">SYSTEM OK · 0 ISSUES</div>
-    </div>
-
-    <div class="rail-sec">
-      <span class="caps">Pages</span>
-      <nav class="os-tabs" id="os-tabs" role="tablist">
-        <button class="tab-btn active" data-tab="home"><span>Home Grid</span><span class="caps">[1]</span></button>
-        <div class="nav-drop" id="trading-drop">
-          <button class="tab-btn" id="trading-drop-btn" type="button" aria-expanded="false"><span>Trading</span><span class="caps">&#9662;</span></button>
-          <div class="nav-menu" id="trading-drop-menu" role="menu">
-            <button class="nav-item" data-tab="trading" type="button"><span>Trading Bot</span><span class="caps">[2]</span></button>
-            <button class="nav-item" data-tab="lab" type="button"><span>Strategy Tests</span><span class="caps">[3]</span></button>
-            <button class="nav-item" data-tab="research" type="button"><span>Filings &amp; News</span><span class="caps">[4]</span></button>
-            <button class="nav-item" data-tab="ops" type="button"><span>System Health</span><span class="caps">[5]</span></button>
-            <a class="nav-item" href="/eod" target="_blank"><span>Evening Brief</span><span class="caps">/EOD</span></a>
-          </div>
-        </div>
-        <button class="tab-btn" data-tab="fit-dash"><span>Fit Dash</span><span class="caps">[6]</span></button>
-      </nav>
-    </div>
-
-    <div class="rail-sec">
-      <span class="caps">Home Filter</span>
-      <div class="cat-grid" id="cat-bar">
-        <button class="cat-btn active span-2" data-cat="all">ALL TILES</button>
-        <button class="cat-btn" data-cat="app">APPS</button>
-        <button class="cat-btn" data-cat="server">SERVERS</button>
-        <button class="cat-btn" data-cat="device">DEVICES</button>
-        <button class="cat-btn" data-cat="network">NETWORK</button>
-        <button class="cat-btn" data-cat="service">SERVICES</button>
-        <button class="cat-btn" data-cat="custom">CUSTOM</button>
-      </div>
-      <button class="os-btn primary" id="add-tile-btn" style="margin-top:4px">+ ADD TILE</button>
-    </div>
+<aside class="rail">
+  <button class="mark" id="os-brand" title="Return to briefing (H)">YM</button>
+  <nav id="os-tabs" aria-label="Workspaces">
+    <button data-tab="home" data-icon="command">Briefing</button>
+    <button data-tab="trading" data-icon="trade">Trading</button>
+    <button data-tab="fit-dash" data-icon="fit">Fit Lab</button>
+    <button data-tab="ops" data-icon="fleet">Fleet</button>
+    <button data-tab="replay" data-icon="pulse">Replay</button>
+  </nav>
+  <div class="rail-end">
+    <button class="tool" data-tab="tools" data-icon="grid" title="All tools" aria-label="All tools"></button>
+    <button class="tool" data-drawer="vault" data-icon="lock" title="The Vault" aria-label="The Vault"></button>
+    <button class="tool" data-drawer="settings" data-icon="settings" title="Settings" aria-label="Settings"></button>
+    <button class="avatar" data-drawer="settings" aria-label="Session settings">Y</button>
   </div>
-
-  <div class="rail-foot">
-    <div class="pager-group" aria-label="Kindle Page Turn">
-      <button id="prev-page-btn" title="Previous Page ([ or Left Arrow)">&larr;</button>
-      <span id="page-indicator">PAGE 1 / 6</span>
-      <button id="next-page-btn" title="Next Page (] or Right Arrow)">&rarr;</button>
-    </div>
-    <div style="display:flex;gap:6px">
-      <button class="os-btn" id="fs-btn" title="Toggle Fullscreen (F)" style="flex:1;justify-content:center">FULLSCREEN</button>
-      <button class="os-btn" id="lock-btn" title="Lock Console Session" style="display:none;justify-content:center">LOCK</button>
-    </div>
-    <div id="rail-meta" class="caps mono" style="text-align:center"></div>
+</aside>
+<header class="bar status">
+  <button class="jarvis" data-tab="home" aria-label="Return to briefing"><span class="core"></span>
+    <b>Jarvis</b><span class="online" id="jarvis-status">Syncing</span><span class="total" id="decision-total"></span>
+  </button>
+  <div class="group">
+    <button class="top-action" id="focus-toggle" data-icon="focus" aria-pressed="false" aria-describedby="focus-status" disabled>Focus</button>
+    <span id="focus-status" class="sr-only" role="status">Syncing…</span>
+    <button class="top-action" data-drawer="inbox" data-icon="inbox">Inbox <span class="count" id="inbox-total">–</span></button>
+    <span class="mobile-tools">
+      <button class="tool" data-drawer="settings" data-icon="settings" aria-label="Settings"></button>
+      <button class="tool" data-tab="tools" data-icon="grid" aria-label="All tools"></button>
+    </span>
   </div>
-</aside>"""
+</header>
+<main>
+  <div class="intro">
+    <div class="view-picker">
+      <button class="location" data-drawer="settings" title="Change landscape"></button>
+      <button class="tool" data-scene data-icon="expand" title="View landscape" aria-label="View landscape"></button>
+    </div>
+    <div class="eyebrow">The Sanctum <i></i> <time id="today"></time></div>
+    <h1 id="workspace-title">YM Console</h1>
+    <p id="home-brief-headline">Checking decisions…</p>
+  </div>
+  <nav class="desk-tabs" aria-label="Trading Desk" hidden>
+    <button data-tab="trading">Paper portfolio</button>
+    <button data-tab="lab">Hypothesis Lab</button>
+    <button data-tab="research">Filings &amp; signals</button>
+    <a href="/eod" target="_blank" rel="noopener" data-icon="open">Evening brief</a>
+  </nav>"""
+
+    @staticmethod
+    def render_drawer():
+        return """
+<button class="return" data-scene>Return to The Sanctum</button>
+<dialog id="drawer" aria-labelledby="drawer-title">
+  <div class="dialog-head bar"><h2 id="drawer-title"></h2>
+    <button class="tool" data-icon="close" aria-label="Close" id="close-drawer"></button>
+  </div>
+  <div class="dialog-content">
+    <section id="inbox-drawer" hidden></section>
+    <section id="vault-drawer" hidden></section>
+    <section id="settings-drawer" class="prefs" hidden>
+      <label>Landscape<select id="landscape-choice">
+        <option value="highlands">Hudson Highlands</option><option value="park">Central Park</option>
+      </select></label>
+      <label>Landscape intensity<input type="range" id="intensity" min="0" max="100" step="1"></label>
+      <label>Gentle motion<input type="checkbox" id="motion"></label>
+      <hr>
+      <button class="btn" data-tab="tools" data-icon="grid">All tools</button>
+      <button class="btn" data-drawer="vault" data-icon="lock">The Vault</button>
+      <button class="btn" id="fs-btn" data-icon="expand">Toggle fullscreen</button>
+      <button class="btn" id="lock-btn" data-icon="lock" style="display:none">Lock session</button>
+    </section>
+  </div>
+</dialog>
+<div id="notice" role="status"></div>"""
+
+    @staticmethod
+    def render_tools_view():
+        return """
+<section id="view-tools" class="view">
+  <div class="bar tool-heading">
+    <div id="sys-pill" class="status-pill mono"></div>
+    <span id="rail-meta" class="caps mono"></span>
+    <button class="btn" id="add-tile-btn" data-icon="add">Add tile</button>
+  </div>
+  <div id="ticker" class="ticker mono"></div>
+  <div class="desk-tabs" id="cat-bar">
+    <button class="cat-btn active" data-cat="all">All tiles</button>
+    <button class="cat-btn" data-cat="app">Apps</button>
+    <button class="cat-btn" data-cat="server">Servers</button>
+    <button class="cat-btn" data-cat="device">Devices</button>
+    <button class="cat-btn" data-cat="network">Network</button>
+    <button class="cat-btn" data-cat="service">Services</button>
+    <button class="cat-btn" data-cat="custom">Custom</button>
+  </div>
+  <div id="tile-grid" class="tile-grid"></div>
+</section>"""
 
     def render_home_view(self):
         oracle_html = self.render_console_oracle_panel("home", [
@@ -498,39 +523,30 @@ class ConsoleHtmlBuilder:
             ("ANY ISSUES?", "Are there any server warnings, stale feeds, or problems I should check?"),
         ])
         return f"""
-<main id="view-home" class="view active">
-  <div id="jarvis-banner">
-  <div class="home-strip">
-    <div style="display:flex;align-items:center;gap:8px;min-width:0">
-      <span class="oracle-eye"></span>
-      <span id="home-brief-headline" class="caps mono" style="color:var(--ink)">Checking decisions…</span>
-    </div>
-    <div class="fit-toolbar">
-      <button id="home-brief-btn" aria-controls="home-brief-panel" aria-expanded="true" class="tile-mini-btn" type="button" style="border-color:var(--amber);color:var(--amber)">BRIEFING &#9662;</button>
-      <button data-open-oracle="home" class="tile-mini-btn" type="button">&#9672; ASK AI</button>
-      <a href="/fit" class="tile-mini-btn" style="text-decoration:none">OPEN /FIT</a>
-    </div>
-  </div>
-  <div id="home-brief-panel" class="brief-bar open" role="region" aria-label="Who Needs Me">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-      <strong class="caps" style="color:var(--amber)">WHO NEEDS ME</strong>
-      <div style="display:flex;gap:6px">
-        <button id="home-brief-refresh" class="tile-mini-btn" type="button">REFRESH</button>
-        <button id="home-brief-close" class="tile-mini-btn" type="button">HIDE &times;</button>
-      </div>
-    </div>
-    <div id="home-brief-body" aria-live="polite" style="color:var(--dim)">Loading briefing...</div>
-  </div>
-  </div>
-  <div class="home-strip">
-    <div class="focus-controls">
-      <button class="fit-chip" id="focus-toggle" type="button" aria-pressed="false" aria-describedby="focus-status" disabled>Focus Mode</button>
-      <span class="caps mono" id="focus-status" role="status">Syncing…</span>
-    </div>
-  </div>
+<section id="view-home" class="view active">
   {oracle_html}
-  <div id="tile-grid" class="tile-grid"></div>
-</main>"""
+  <div id="jarvis-banner" class="columns">
+    <section class="panel queue" id="home-brief-panel" aria-label="WHO NEEDS ME">
+      <div class="panel-title">
+        <h2>Who needs me</h2><span class="count" id="call-count">–</span>
+        <button class="tool" id="home-brief-refresh" data-icon="reset" title="Refresh briefing" aria-label="Refresh briefing"></button>
+        <button class="subtle" data-open-oracle="home" data-icon="sparkle" aria-controls="co-hud-home" aria-expanded="false">Ask AI</button>
+      </div>
+      <div id="home-brief-body" aria-live="polite">Loading briefing…</div>
+    </section>
+    <aside>
+      <section class="panel quick">
+        <div class="panel-title"><h2>Quick Inbox</h2>
+          <button class="tool" data-drawer="inbox" data-icon="expand" aria-label="Open inbox"></button>
+        </div>
+        <div id="quick-inline"></div>
+      </section>
+      <button class="vault panel" data-drawer="vault" data-icon="lock">
+        <span>The Vault<small>Completed and snoozed items</small></span><span data-icon="right"></span>
+      </button>
+    </aside>
+  </div>
+</section>"""
 
     def render_trading_view(self):
         oracle_html = self.render_console_oracle_panel("trading", [
@@ -648,6 +664,7 @@ class ConsoleHtmlBuilder:
     {self.header_bar("04 / System Health, Schedules & Connected Apps", "PRIVATE SERVER", ask_scope="ops")}
     {oracle_html}
     {self.kpi_strip("t4-kpis")}
+    <div id="job-health" class="job-health"></div>
     <div class="pane">
       <div class="pane-t"><span class="caps">Cloud Stack</span></div>
       <ul class="cloud-stack" id="t4-cloud-stack"></ul>
@@ -686,6 +703,7 @@ class ConsoleHtmlBuilder:
         <a href="/summary" target="_blank">/summary (Live Data JSON)</a>
         <a href="/console/state" target="_blank">/console/state (OS Store JSON)</a>
         <a href="/console/briefing" target="_blank">/console/briefing (Morning Brief JSON)</a>
+        <a href="/api/replay" target="_blank">/api/replay (Day Replay JSON)</a>
         <a href="/health" target="_blank">/health</a>
         <a href="/ops" target="_blank">/ops</a>
         <a href="/forward-iex" target="_blank">/forward-iex</a>
@@ -693,6 +711,65 @@ class ConsoleHtmlBuilder:
         <a href="/lab" target="_blank">/lab</a>
         <a href="/research" target="_blank">/research</a>
       </div>
+    </div>
+  </div>
+</section>"""
+
+    def render_replay_view(self):
+        return f"""
+<section id="view-replay" class="view" aria-label="Day Replay">
+  <div class="view-single replay-shell">
+    <div class="panel replay-controls">
+      <div class="replay-nav-group">
+        <button type="button" class="tool" id="replay-prev" data-icon="left" aria-label="Previous window" title="Previous window"></button>
+        <input type="date" id="replay-date" class="replay-date-input mono" aria-label="End date">
+        <button type="button" class="tool" id="replay-next" data-icon="right" aria-label="Next window" title="Next window"></button>
+        <button type="button" class="fit-chip" id="replay-today">Today</button>
+        <button type="button" class="fit-chip replay-jump-btn" id="replay-jump-active" hidden></button>
+      </div>
+      <div class="replay-right-controls">
+        <div class="fit-seg" role="group" aria-label="Window length" id="replay-days">
+          <button type="button" data-days="1" class="active" aria-pressed="true">24h</button>
+          <button type="button" data-days="3" aria-pressed="false">3d</button>
+          <button type="button" data-days="7" aria-pressed="false">7d</button>
+        </div>
+        <button type="button" class="tool" id="replay-refresh" data-icon="reset" aria-label="Refresh replay" title="Refresh replay"></button>
+      </div>
+    </div>
+
+    <div class="replay-headline-row">
+      <p id="replay-headline" class="replay-headline" aria-live="polite">Loading timeline…</p>
+      <div id="replay-lanes" class="replay-lanes" role="group" aria-label="Active data lanes"></div>
+    </div>
+
+    <div id="replay-kpis" class="replay-kpis"></div>
+
+    <section class="panel replay-stage" aria-label="Cross-domain timeline">
+      <div class="replay-stage-head">
+        <span class="caps">Flight Recorder</span>
+        <span id="replay-cursor-readout" class="mono replay-cursor-readout">Hover or drag to scrub · Click to pin</span>
+      </div>
+      <div id="replay-svg-wrap" class="replay-svg-wrap">
+        <svg id="replay-svg" class="replay-svg" tabindex="0" role="img" aria-label="Interactive cross-domain timeline"></svg>
+      </div>
+      <div id="replay-activity-strip" class="replay-activity-strip" aria-label="30-day activity"></div>
+    </section>
+
+    <div class="split-even replay-deck">
+      <section class="panel replay-moment-panel" aria-label="Pinned moment">
+        <div class="pane-t">
+          <span class="caps" id="replay-moment-title">Selected Moment</span>
+          <button type="button" class="subtle" id="replay-clear-pin" hidden>Clear pin</button>
+        </div>
+        <div id="replay-moment-body" class="replay-moment-body"></div>
+      </section>
+      <section class="panel replay-feed-panel" aria-label="Event log">
+        <div class="pane-t">
+          <span class="caps">Chronological Log</span>
+          <span class="caps mono" id="replay-feed-count">0 EVENTS</span>
+        </div>
+        <div id="replay-feed" class="replay-feed"></div>
+      </section>
     </div>
   </div>
 </section>"""
@@ -1152,23 +1229,32 @@ class ConsoleHtmlBuilder:
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="YM // Fit">
-<meta name="theme-color" content="#000000">
-<title>YM // Console</title>
+<meta name="theme-color" content="#161c19">
+<title>The Sanctum · YM // Console</title>
+<link rel="icon" href="/sanctum/ym.svg">
+<link rel="stylesheet" href="/sanctum/base.css">
 <style>{VignelliTheme.CSS}</style>
+<link rel="stylesheet" href="/sanctum/sanctum.css">
+<link rel="stylesheet" href="/sanctum/console.css">
 </head>
 <body{body_class}>
-<div class="os-shell">
-  {self.render_rail()}
-  <div class="os-main">
-    <div id="ticker" class="ticker mono"></div>
+<div id="scene" aria-hidden="true"><div id="landscape"></div></div>
+<div id="app">
+  {self.render_shell()}
     {self.render_home_view()}
     {self.render_trading_view()}
     {self.render_lab_view()}
     {self.render_research_view()}
     {self.render_ops_view()}
     {fit_view}
-  </div>
+    {self.render_replay_view()}
+    {self.render_tools_view()}
+    <footer class="bar"><span id="workspace-foot">YM // Console</span><span id="page-indicator" class="mono">PAGE 1 / 8</span>
+      <button class="subtle" data-scene data-icon="expand">View landscape</button>
+    </footer>
+  </main>
 </div>
+{self.render_drawer()}
 {self.render_modal()}
 {self.render_fit_import_modal()}
 <div id="fit-parse-modal-backdrop" class="modal-backdrop" role="dialog" aria-modal="true">
@@ -1194,6 +1280,8 @@ class ConsoleHtmlBuilder:
   </div>
 </div>
 
+<script src="/sanctum/icons.js"></script>
+<script src="/sanctum/console.js"></script>
 <script>
 const INITIAL_REPORT = {embedded_report};
 const INITIAL_CONSOLE = {embedded_console};
@@ -1733,31 +1821,21 @@ class SvgChartRenderer {{
 
 class PageRouter {{
   constructor(pages) {{
-    this.pages = pages.map(p => p.page_id);
+    const ids = pages.map(p => p.page_id).filter(id => id !== "replay" && id !== "tools");
+    this.pages = [...ids, "replay", "tools"];
     this.current = "home";
-    this.indicator = document.getElementById("page-indicator");
     this._bindEvents();
     const initialHash = location.hash ? location.hash.slice(1) : (typeof DEFAULT_PAGE === "string" && DEFAULT_PAGE ? DEFAULT_PAGE : "home");
     this.go(initialHash, false);
   }}
 
   _bindEvents() {{
-    const drop = document.getElementById("trading-drop");
-    const dropBtn = document.getElementById("trading-drop-btn");
-    document.getElementById("os-tabs").addEventListener("click", e => {{
-      const item = e.target.closest("[data-tab]");
-      if (item && item.dataset.tab) {{
-        this.go(item.dataset.tab);
-        return;
-      }}
-      if (e.target.closest("#trading-drop-btn")) {{
-        const open = drop.classList.toggle("open");
-        dropBtn.setAttribute("aria-expanded", String(open));
-      }}
+    document.addEventListener("click", event => {{
+      const tab = event.target.closest("[data-tab]");
+      if (tab) this.go(tab.dataset.tab);
     }});
+    window.addEventListener("hashchange", () => this.go(location.hash.slice(1) || DEFAULT_PAGE, false));
     document.getElementById("os-brand").addEventListener("click", () => this.go("home"));
-    document.getElementById("prev-page-btn").addEventListener("click", () => this.prev());
-    document.getElementById("next-page-btn").addEventListener("click", () => this.next());
     document.getElementById("fs-btn").addEventListener("click", () => {{
       if (window.pywebview && window.pywebview.api && window.pywebview.api.toggle_fullscreen) {{
         window.pywebview.api.toggle_fullscreen();
@@ -1768,6 +1846,8 @@ class PageRouter {{
       }}
     }});
     document.addEventListener("keydown", e => {{
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.target.isContentEditable ||
+          document.querySelector("dialog[open], .modal-backdrop.open") || document.body.classList.contains("scenery")) return;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
       if (e.key === "ArrowRight" || e.key === "]") this.next();
       else if (e.key === "ArrowLeft" || e.key === "[") this.prev();
@@ -1782,22 +1862,10 @@ class PageRouter {{
 
   go(pageId, pushHash = true) {{
     const target = this.pages.includes(pageId) ? pageId : "home";
-    const tradingPages = new Set(["trading", "lab", "research", "ops"]);
-    const isTrading = tradingPages.has(target);
     this.current = target;
-    document.querySelectorAll(".tab-btn[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === target));
-    document.getElementById("trading-drop-btn")?.classList.toggle("active", isTrading);
-    if (isTrading) {{
-      document.getElementById("trading-drop")?.classList.add("open");
-      document.getElementById("trading-drop-btn")?.setAttribute("aria-expanded", "true");
-    }}
-    document.querySelectorAll(".nav-item[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === target));
     document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + target));
-    const idx = this.pages.indexOf(target) + 1;
-    if (this.indicator) this.indicator.textContent = `PAGE ${{idx}} / ${{this.pages.length}}`;
     if (pushHash && location.hash !== "#" + target) history.replaceState(null, "", "#" + target);
-    const activeView = document.getElementById("view-" + target);
-    if (activeView) activeView.scrollTop = 0;
+    if (pushHash) window.scrollTo(0, 0);
     if (this.onTabChange) this.onTabChange(target);
   }}
 
@@ -1939,7 +2007,6 @@ class TileGridController {{
       if (!btn) return;
       this.activeCat = btn.dataset.cat;
       document.querySelectorAll(".cat-btn").forEach(b => b.classList.toggle("active", b === btn));
-      this.router.go("home");
       this.render();
     }});
 
@@ -2064,6 +2131,7 @@ class TileGridController {{
   }}
 
   async loadInbox() {{
+    if (this.router.current !== "tools") return;
     const panel = this.gridEl.querySelector(".quick-inbox");
     if (!panel) return;
     const list = panel.querySelector('[role="status"]');
@@ -2088,11 +2156,7 @@ class TileGridController {{
   async writeInbox(button, payload, id = null) {{
     button.disabled = true;
     try {{
-      const response = await fetch("/api/inbox" + (id ? "/" + id : ""), {{
-        method:id ? "PATCH" : "POST", headers:{{"Content-Type":"application/json"}},
-        body:JSON.stringify(payload)
-      }});
-      if (!response.ok) throw Error();
+      await Sanctum.saveInbox(payload, id);
       if (!id) button.form.reset();
       this.onInboxChange();
       await this.loadInbox();
@@ -4252,12 +4316,14 @@ class ConsoleOracleHud {{
 
   open(autoRun = false) {{
     this.panel.classList.add("open");
+    document.querySelectorAll(`[data-open-oracle="${{this.scope}}"]`).forEach(btn => btn.setAttribute("aria-expanded", "true"));
     this.syncMeta();
     if (autoRun) this.ask(this.inputEl?.value || "");
   }}
 
   close() {{
     this.panel.classList.remove("open");
+    document.querySelectorAll(`[data-open-oracle="${{this.scope}}"]`).forEach(btn => btn.setAttribute("aria-expanded", "false"));
   }}
 
   syncMeta() {{
@@ -4329,30 +4395,27 @@ class ConsoleApp {{
       this.consoleState = newState;
       this.hydrate();
     }});
-    this.grid.onInboxChange = () => this.refreshBriefing(false);
+    this.sanctum = new Sanctum(this);
+    this.grid.onInboxChange = () => this.sanctum.sync();
+    this.replay = new DayReplayController(this.router, this.sanctum);
     this.fitDash = new FitDashboardController(() => this.consoleState, newState => {{
       this.consoleState = newState;
       this.hydrate();
       this.refreshBriefing(true);
     }});
-    const banner = document.getElementById("jarvis-banner");
-    const narrow = matchMedia("(max-width:1100px)");
-    const positionBanner = () => {{
-      const parent = document.querySelector(narrow.matches ? ".os-shell" : "#view-home");
-      if (parent && banner && banner.parentElement !== parent) parent.prepend(banner);
-      if (banner) banner.hidden = this.router.current !== "home";
-    }};
-    narrow.addEventListener("change", positionBanner);
-    positionBanner();
     this.router.onTabChange = tab => {{
-      positionBanner();
+      this.sanctum.navigate(tab);
+      if (tab === "tools") this.grid.loadInbox();
       if (tab === "fit-dash") requestAnimationFrame(() => this.fitDash.redrawCharts());
+      if (tab === "replay") this.replay.onShow();
     }};
+    if (this.router.current === "replay") this.replay.onShow();
     let resizeTmr = null;
     window.addEventListener("resize", () => {{
       clearTimeout(resizeTmr);
       resizeTmr = setTimeout(() => {{
         if (this.router.current === "fit-dash") this.fitDash.redrawCharts();
+        if (this.router.current === "replay") this.replay.redraw();
       }}, 90);
     }});
     this._tables = {{}};
@@ -4521,26 +4584,14 @@ class ConsoleApp {{
       }}
     }});
 
-    const briefPanel = document.getElementById("home-brief-panel");
-    const briefBtn = document.getElementById("home-brief-btn");
-    briefBtn?.addEventListener("click", () => {{
-      const open = briefPanel?.classList.toggle("open");
-      briefBtn.setAttribute("aria-expanded", String(open));
-      if (open) this.refreshBriefing(false);
-    }});
-    document.getElementById("home-brief-refresh")?.addEventListener("click", () => this.refreshBriefing(true));
-    document.getElementById("home-brief-close")?.addEventListener("click", () => {{
-      briefPanel?.classList.remove("open");
-      briefBtn?.setAttribute("aria-expanded", "false");
-      briefBtn?.focus();
-    }});
+    document.getElementById("home-brief-refresh").addEventListener("click", () => this.sanctum.sync(true));
     const lockBtn = document.getElementById("lock-btn");
     if (lockBtn && this.consoleState?.auth_enabled) lockBtn.style.display = "inline-flex";
     lockBtn?.addEventListener("click", async () => {{
       await fetch("/auth/logout", {{method: "POST"}}).catch(() => {{}});
       location.reload();
     }});
-    this.refreshBriefing(false);
+    this.sanctum.sync();
 
     // Quick Log / Photo parser on #fit-dash
     const parseBackdrop = document.getElementById("fit-parse-modal-backdrop");
@@ -4657,6 +4708,7 @@ class ConsoleApp {{
     this._hydrateLab(r.lab || {{}});
     this._hydrateResearch(r.research || {{}}, r.ai_signals || {{}});
     this._hydrateOps(r, alerts);
+    this.sanctum.hydrate(r, this.consoleState);
     this.fitDash.hydrate(this.consoleState);
     Object.values(this._oracles).forEach(o => o.syncMeta());
   }}
@@ -4827,12 +4879,19 @@ class ConsoleApp {{
         const gpu = d.gpu_name ? `${{Formatters.esc(d.gpu_name)}} (${{d.gpu_util_pct ?? 0}}% · ${{d.gpu_temp_c ?? "—"}}°C)` : "—";
         const procs = (d.top_processes || []).slice(0, 2).map(p => p.name).join(", ");
         const ports = (d.dev_ports || []).slice(0, 2).map(p => `:${{p.port}}`).join(" ");
+        const svcEntries = Object.entries(d.services || {{}});
+        const badSvcs = svcEntries.filter(([, st]) => st !== "active").map(([name]) => name);
+        const svcNote = svcEntries.length ? (badSvcs.length ? `svc warn: ${{badSvcs.join(",")}}` : `${{svcEntries.length}} svc ok`) : "";
+        const smartNote = d.disk_health ? `SMART ${{d.disk_health}}` : "";
+        const homeNote = Number.isFinite(d.home_disk_free_gb) ? `/home ${{d.home_disk_free_gb}}G` : "";
+        const tempNote = Number.isFinite(d.cpu_temp_c) ? `CPU ${{d.cpu_temp_c}}°C` : "";
+        const extra = [tempNote, homeNote, smartNote, svcNote].filter(Boolean).join(" · ");
         return [
           `<b>${{Formatters.esc(d.role || d.hostname)}}</b><br><small style="color:var(--dim)">${{Formatters.esc(d.hostname || d.device_id)}}</small>`,
           `<span class="${{d.online ? "up" : ""}}">${{d.online ? "ONLINE" : "OFFLINE"}}</span>`,
           `${{d.cpu_pct ?? 0}}% · ${{d.ram_used_gb ?? 0}}/${{d.ram_total_gb ?? 0}} GB`,
           gpu,
-          `${{d.disk_free_gb ?? 0}} GB`,
+          `${{d.disk_free_gb ?? 0}} GB${{extra ? `<br><small style="color:var(--dim)">${{Formatters.esc(extra)}}</small>` : ""}}`,
           Formatters.esc([procs, ports].filter(Boolean).join(" · ") || "—"),
           Formatters.esc(d.last_seen_label || "—"),
         ];
@@ -4853,19 +4912,26 @@ class ConsoleApp {{
     }});
     document.getElementById("fleet-status").textContent = `${{cards.length}} of ${{fleet.length}} reporting devices`;
     document.getElementById("fleet-cards").innerHTML = cards.map(d => {{
+      const dev = legacy.get(d.device_id);
+      const svcEntries = Object.entries(dev?.services || {{}});
+      const badSvcs = svcEntries.filter(([, st]) => st !== "active").map(([name]) => name);
+      const svcSummary = svcEntries.length ? (badSvcs.length ? `WARN (${{badSvcs.join(", ")}})` : `${{svcEntries.length}} active`) : "";
       const metrics = [
-        ["CPU", d.cpu_pct, "%"], ["RAM", d.ram_pct, "%"], ["GPU", d.gpu_temp_c, "°C"],
+        ["CPU", d.cpu_pct, "%"], ["CPU temp", dev?.cpu_temp_c, "°C"], ["RAM", d.ram_pct, "%"], ["GPU", d.gpu_temp_c, "°C"],
         ["VRAM", d.vram_used_gb, d.vram_total_gb == null ? " GB" : ` / ${{d.vram_total_gb}} GB`],
-        ["Disk", d.disk_pct, "%"], ["Battery", d.battery_pct, d.charging ? "% (charging)" : "%"],
+        ["Disk", d.disk_pct, "%"], ["/home free", dev?.home_disk_free_gb, " GB"],
+        ["Battery", d.battery_pct, d.charging ? "% (charging)" : "%"],
       ].filter(([, value]) => Number.isFinite(value))
         .map(([label, value, unit]) => `${{label}} ${{value}}${{unit}}`).join(" · ");
+      const linuxMeta = [dev?.disk_health ? `SMART ${{dev.disk_health}}` : "", svcSummary ? `Services ${{svcSummary}}` : ""].filter(Boolean).join(" · ");
       const live = d.status === "LIVE";
-      const status = live && d.poll_mode !== "15s" ? "CHECKED IN" : d.status;
+      const isPolling = /^\\d+\\s*[sm]$/i.test(d.poll_mode || "");
+      const status = live && !isPolling ? "CHECKED IN" : d.status;
       return `<article class="fleet-card mono">
         <div class="pane-t"><strong>${{Formatters.esc(d.label || d.device_id)}}</strong>
           <span class="${{live ? "up" : "warn"}}">${{Formatters.esc(status)}}</span></div>
         <p>${{Formatters.esc([d.conn_type, d.poll_mode].filter(Boolean).join(" · "))}}</p>
-        <p>${{Formatters.esc(metrics || "No metrics reported")}}</p>
+        <p>${{Formatters.esc([metrics, linuxMeta].filter(Boolean).join(" · ") || "No metrics reported")}}</p>
         <p>Last check-in ${{Formatters.esc(Formatters.time(d.updated_utc))}}</p>
       </article>`;
     }}).join("") || (fleet.length ? "No devices match this filter." : "Waiting for device heartbeats.");
@@ -4874,6 +4940,7 @@ class ConsoleApp {{
   _applyFocus(enabled) {{
     document.body.classList.toggle("focus-mode", enabled);
     this.focusToggle.setAttribute("aria-pressed", String(enabled));
+    this.focusToggle.lastChild.textContent = enabled ? "Exit focus" : "Focus";
   }}
 
   async syncFocus(enabled) {{
@@ -4904,7 +4971,7 @@ class ConsoleApp {{
       if (this.focusStatus.textContent !== label) this.focusStatus.textContent = label;
     }} catch {{
       if (request !== this.focusRequest) return;
-      if (writing) this._applyFocus(this.focusEnabled === true);
+      if (writing) {{ this._applyFocus(this.focusEnabled === true); this.sanctum.notify("Focus change could not be confirmed"); }}
       const last = this.focusEnabled === undefined ? "" : ` · last synced ${{this.focusEnabled ? "ON" : "OFF"}}`;
       this.focusStatus.textContent = (writing ? "Update could not be confirmed" : "Sync unavailable") + last;
     }} finally {{
@@ -4916,87 +4983,29 @@ class ConsoleApp {{
   }}
 
   async refreshBriefing(force = false) {{
-    const body = document.getElementById("home-brief-body");
-    const head = document.getElementById("home-brief-headline");
-    if (!body || !head) return;
-    if (this.briefPending) {{ this.briefQueued = true; return; }}
+    if (this.briefPending) {{
+      this.briefQueued = true;
+      this.forceQueued ||= force;
+      return;
+    }}
     this.briefPending = true;
+    const refresh = document.getElementById("home-brief-refresh");
+    refresh.disabled = true;
     try {{
       const resp = await fetch("/api/briefing/jarvis" + (force ? "?force=1" : ""), {{cache:"no-store"}});
       const data = await resp.json();
       if (!resp.ok || !data.ok) throw new Error("Briefing unavailable");
-      const routes = {{trading_paper:"trading", paper_cohort:"trading", hypothesis_lab:"lab",
-        sec_edgar:"research", ai_signals:"research", fit_analytics:"fit-dash",
-        fit_oracle:"fit-dash", lab_offload_runner:"lab", inbox:"home"}};
-      const render = () => {{
-        const watchOpen = body.querySelector("details")?.open;
-        const calls = data.triage.needs_call;
-        const grid = document.createElement("div");
-        grid.className = "jarvis-grid";
-        for (const item of calls) {{
-          const key = "jarvis:" + item.action_id + ":" + item.summary;
-          const inbox = item.action_id === "review_inbox" && data.inbox;
-          try {{ if (!inbox && Number(sessionStorage.getItem(key)) > Date.now()) continue; }} catch {{}}
-          const card = document.createElement("article");
-          card.className = "jarvis-call";
-          card.dataset.action = item.action_id;
-          for (const [tag, value] of [["strong", item.who], ["p", inbox ? item.summary + " " + inbox.body : data.contexts?.[item.action_id] || item.summary], ["div", item.decision]]) {{
-            const node = document.createElement(tag);
-            node.textContent = value;
-            card.append(node);
-          }}
-          for (const label of (inbox ? ["Review", "Mark Done", "Snooze 1h"] : ["Review", "Snooze 1h"])) {{
-            const button = document.createElement("button");
-            button.type = "button";
-            button.className = "tile-mini-btn";
-            button.textContent = label;
-            button.onclick = () => {{
-              if (label === "Review") {{
-                if (inbox) document.querySelector('.cat-btn[data-cat="all"]').click();
-                this.router.go(routes[item.source] || "ops");
-                if (item.action_id !== "review_inbox") document.querySelector(".view.active")?.scrollIntoView();
-                if (item.action_id === "review_inbox") document.querySelector(".quick-inbox")?.scrollIntoView();
-              }} else {{
-                if (inbox) {{
-                  this.grid.writeInbox(button, {{status:label === "Mark Done" ? "done" : "snoozed"}}, inbox.id);
-                  return;
-                }}
-                try {{ sessionStorage.setItem(key, String(Date.now() + 3600000)); }}
-                catch {{ button.textContent = "Storage unavailable"; return; }}
-                render();
-              }}
-            }};
-            card.append(button);
-          }}
-          grid.append(card);
-        }}
-        const hidden = calls.length - grid.childElementCount;
-        head.textContent = data.headline + (hidden ? " · " + hidden + " snoozed" : "");
-        const footer = document.createElement("div");
-        footer.className = "jarvis-footer";
-        footer.textContent = data.footer;
-        body.replaceChildren(grid, footer);
-        if (data.triage.watch.length) {{
-          const watch = document.createElement("details");
-          const label = document.createElement("summary");
-          label.textContent = "Watch (" + data.triage.watch.length + ")";
-          watch.open = Boolean(watchOpen);
-          watch.append(label);
-          for (const item of data.triage.watch) {{
-            const row = document.createElement("div");
-            row.textContent = item.who + " · " + item.summary;
-            watch.append(row);
-          }}
-          body.append(watch);
-        }}
-      }};
-      render();
+      this.sanctum.brief(data);
     }} catch {{
-      head.textContent = "Briefing unavailable";
-      body.textContent = "Could not load decisions. Refresh to retry.";
+      this.sanctum.brief(null);
     }} finally {{
       this.briefPending = false;
-      if (this.briefQueued) {{ this.briefQueued = false; this.refreshBriefing(); }}
+      refresh.disabled = false;
+      if (this.briefQueued) {{
+        const nextForce = this.forceQueued;
+        this.briefQueued = this.forceQueued = false;
+        this.refreshBriefing(nextForce);
+      }}
     }}
   }}
 
@@ -5021,8 +5030,9 @@ class ConsoleApp {{
       if (sumResp.ok) this.report = await sumResp.json();
       if (conResp.ok) this.consoleState = await conResp.json();
       this.hydrate();
-      this.refreshBriefing(false);
+      if (this.router.current === "replay") this.replay.load();
     }} catch {{}}
+    finally {{ this.sanctum.sync(); }}
   }}
   static showToast(msg, onClick) {{
     let el = document.getElementById("os-toast");
@@ -5057,7 +5067,7 @@ setInterval(() => {{
 
 
 def render_hub_html(initial_report, console_state=None, default_page="home"):
-    """Render the self-contained YM // Console OS interface."""
+    """Render the authenticated console with same-origin Sanctum assets."""
     if console_state is None:
         goals = fit_analytics.FitGoals().to_dict()
         console_state = {

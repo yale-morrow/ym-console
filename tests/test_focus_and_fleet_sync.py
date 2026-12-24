@@ -29,7 +29,7 @@ class TestFocusAndFleetSync(unittest.TestCase):
 
         self.conn.row_factory = tuple_factory
         store = ffs.FleetSyncStore(self.conn)
-        for read in (store.get_focus, store.get_snapshot):
+        for read in (store.get_focus, store.get_snapshot, store.list_focus_events):
             with self.subTest(read=read.__name__):
                 self.conn.row_factory = tuple_factory
                 read()
@@ -64,6 +64,43 @@ class TestFocusAndFleetSync(unittest.TestCase):
         # Verify staleness after 90 seconds with no check-in
         stale_snap = ffs.get_fleet_snapshot(self.conn, now_epoch=time.time() + 90)
         self.assertEqual(stale_snap[0]["status"], "STALE")
+
+    def test_stale_detection_across_poll_modes(self) -> None:
+        from datetime import datetime, timezone
+        t0 = datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc)
+        store = ffs.FleetSyncStore(self.conn)
+        for dev_id, mode in (("win-15s", "15s"), ("ym-sanctum", "35s"), ("custom-60s", "60s"), ("unknown-mode", "event")):
+            store.record_heartbeat({"device_id": dev_id, "poll_mode": mode, "cpu_pct": 5.0}, now=t0)
+
+        def statuses(offset_sec: int) -> dict[str, str]:
+            return {row["device_id"]: row["status"] for row in store.get_snapshot(now_epoch=t0.timestamp() + offset_sec)}
+
+        # Within normal cadence
+        self.assertEqual(statuses(36), {"win-15s": "LIVE", "ym-sanctum": "LIVE", "custom-60s": "LIVE", "unknown-mode": "LIVE"})
+        # Audit regression: 35s iMac must become STALE at 91s, 1h, and 24h (never stuck LIVE)
+        self.assertEqual(statuses(91), {"win-15s": "STALE", "ym-sanctum": "STALE", "custom-60s": "LIVE", "unknown-mode": "STALE"})
+        self.assertEqual(statuses(3600), {"win-15s": "STALE", "ym-sanctum": "STALE", "custom-60s": "STALE", "unknown-mode": "STALE"})
+        self.assertEqual(statuses(86400), {"win-15s": "STALE", "ym-sanctum": "STALE", "custom-60s": "STALE", "unknown-mode": "STALE"})
+
+    def test_focus_events_are_recorded_and_filterable(self) -> None:
+        store = ffs.FleetSyncStore(self.conn)
+        store.set_focus(True, scope="deep", updated_by="laptop", recorded_utc="2026-12-23T16:00:00+00:00")
+        store.set_focus(False, scope="deep", updated_by="laptop", recorded_utc="2026-12-23T17:30:00+00:00")
+        store.set_focus(True, scope="all", updated_by="phone", recorded_utc="2026-12-23T19:00:00+00:00")
+
+        all_events = ffs.list_focus_events(self.conn)
+        self.assertEqual(len(all_events), 3)
+        self.assertEqual([e["enabled"] for e in all_events], [True, False, True])
+        self.assertEqual([e["updated_by"] for e in all_events], ["laptop", "laptop", "phone"])
+
+        windowed = ffs.list_focus_events(
+            self.conn,
+            start_utc="2026-12-23T17:00:00+00:00",
+            end_utc="2026-12-23T18:00:00+00:00",
+        )
+        self.assertEqual(len(windowed), 1)
+        self.assertFalse(windowed[0]["enabled"])
+        self.assertEqual(windowed[0]["scope"], "deep")
 
 
 if __name__ == "__main__":

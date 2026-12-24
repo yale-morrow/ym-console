@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import math
+import re
 import sqlite3
 import time
 from typing import Any
@@ -16,6 +17,25 @@ from typing import Any
 from ym_common import utc_now_iso
 
 POLL_STALE_SECONDS = 60  # 15s heartbeat (4x/min) -> stale after 60s
+DEFAULT_STALE_SECONDS = 90  # aligns with console_store.DEVICE_ONLINE_SECONDS
+
+
+def stale_threshold_for_poll_mode(poll_mode: str, base_stale_seconds: int = POLL_STALE_SECONDS) -> int:
+    """Return a finite stale threshold in seconds for every polling mode."""
+    raw = str(poll_mode or "").strip().lower()
+    match = re.fullmatch(r"(\d+)\s*([sm])", raw)
+    if match:
+        qty = int(match.group(1))
+        unit = match.group(2)
+        interval = qty * 60 if unit == "m" else qty
+        if unit == "s" and interval <= 15:
+            return max(15, int(base_stale_seconds))
+        if unit == "s" and interval <= 35:
+            return max(int(base_stale_seconds), DEFAULT_STALE_SECONDS)
+        if unit == "s":
+            return min(max(interval * 2 + 15, DEFAULT_STALE_SECONDS), 600)
+        return min(max(interval * 2 + 30, DEFAULT_STALE_SECONDS), 1800)
+    return max(int(base_stale_seconds), DEFAULT_STALE_SECONDS)
 
 
 class FleetSyncStore:
@@ -56,6 +76,20 @@ class FleetSyncStore:
                 updated_utc TEXT NOT NULL
             )
             """
+        )
+        self.conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS focus_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+                scope TEXT NOT NULL DEFAULT 'all',
+                updated_by TEXT NOT NULL DEFAULT 'manual',
+                recorded_utc TEXT NOT NULL
+            )
+            """
+        )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_focus_events_recorded ON focus_events(recorded_utc DESC, id DESC)"
         )
         self.conn.execute(
             "INSERT OR IGNORE INTO focus_state (id, enabled, scope, updated_by, updated_utc) VALUES (1, 0, 'all', 'init', ?)",
@@ -126,8 +160,8 @@ class FleetSyncStore:
         out: list[dict[str, Any]] = []
         for r in rows:
             age_sec = max(0.0, now - float(r["updated_epoch"]))
-            is_polling = r["poll_mode"] == "15s"
-            status = "LIVE" if (not is_polling or age_sec <= self.stale_seconds) else "STALE"
+            threshold = stale_threshold_for_poll_mode(r["poll_mode"], self.stale_seconds)
+            status = "LIVE" if age_sec <= threshold else "STALE"
             out.append(
                 {
                     "device_id": r["device_id"],
@@ -135,6 +169,7 @@ class FleetSyncStore:
                     "conn_type": r["conn_type"],
                     "poll_mode": r["poll_mode"],
                     "status": status,
+                    "stale_threshold_sec": threshold,
                     "age_sec": round(age_sec, 1),
                     "cpu_pct": r["cpu_pct"],
                     "ram_pct": r["ram_pct"],
@@ -149,13 +184,56 @@ class FleetSyncStore:
             )
         return out
 
-    def set_focus(self, enabled: bool, *, scope: str = "all", updated_by: str = "web") -> dict[str, Any]:
+    def set_focus(
+        self, enabled: bool, *, scope: str = "all", updated_by: str = "web", recorded_utc: str | None = None
+    ) -> dict[str, Any]:
+        flag = int(bool(enabled))
+        stamp = recorded_utc or utc_now_iso()
         with self.conn:
             self.conn.execute(
                 "UPDATE focus_state SET enabled=?, scope=?, updated_by=?, updated_utc=? WHERE id=1",
-                (int(bool(enabled)), scope, updated_by, utc_now_iso()),
+                (flag, scope, updated_by, stamp),
+            )
+            self.conn.execute(
+                "INSERT INTO focus_events (enabled, scope, updated_by, recorded_utc) VALUES (?, ?, ?, ?)",
+                (flag, scope, updated_by, stamp),
+            )
+            self.conn.execute(
+                """DELETE FROM focus_events
+                   WHERE id NOT IN (SELECT id FROM focus_events ORDER BY id DESC LIMIT 5000)"""
             )
             return self.get_focus()
+
+    def list_focus_events(
+        self, *, start_utc: str | None = None, end_utc: str | None = None, limit: int = 500
+    ) -> list[dict[str, Any]]:
+        safe_limit = max(1, min(int(limit), 5000))
+        clauses: list[str] = []
+        params: list[Any] = []
+        if start_utc:
+            clauses.append("recorded_utc >= ?")
+            params.append(start_utc)
+        if end_utc:
+            clauses.append("recorded_utc <= ?")
+            params.append(end_utc)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        cursor = self.conn.cursor()
+        cursor.row_factory = sqlite3.Row
+        rows = cursor.execute(
+            f"SELECT id, enabled, scope, updated_by, recorded_utc FROM focus_events {where} "
+            "ORDER BY recorded_utc ASC, id ASC LIMIT ?",
+            (*params, safe_limit),
+        ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "enabled": bool(r["enabled"]),
+                "scope": r["scope"],
+                "updated_by": r["updated_by"],
+                "recorded_utc": r["recorded_utc"],
+            }
+            for r in rows
+        ]
 
     def get_focus(self) -> dict[str, Any]:
         cursor = self.conn.cursor()
@@ -182,8 +260,16 @@ def get_fleet_snapshot(conn: sqlite3.Connection, *, now_epoch: float | None = No
     return FleetSyncStore(conn).get_snapshot(now_epoch=now_epoch)
 
 
-def set_focus_state(conn: sqlite3.Connection, enabled: bool, *, scope: str = "all", updated_by: str = "web") -> dict[str, Any]:
-    return FleetSyncStore(conn).set_focus(enabled, scope=scope, updated_by=updated_by)
+def set_focus_state(
+    conn: sqlite3.Connection, enabled: bool, *, scope: str = "all", updated_by: str = "web", recorded_utc: str | None = None
+) -> dict[str, Any]:
+    return FleetSyncStore(conn).set_focus(enabled, scope=scope, updated_by=updated_by, recorded_utc=recorded_utc)
+
+
+def list_focus_events(
+    conn: sqlite3.Connection, *, start_utc: str | None = None, end_utc: str | None = None, limit: int = 500
+) -> list[dict[str, Any]]:
+    return FleetSyncStore(conn).list_focus_events(start_utc=start_utc, end_utc=end_utc, limit=limit)
 
 
 def get_focus_state(conn: sqlite3.Connection) -> dict[str, Any]:
